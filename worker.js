@@ -151,14 +151,19 @@ export default {
 
       // Dedup: Meta retries delivery if it doesn't get a 200 within ~20s.
       // A KV read here drops the duplicate before any DB or Claude work.
-      // Write is AWAITED (one ~10ms KV put): a deferred write left a window
-      // where a fast retry could arrive before the key landed → double-process.
+      // Write is AWAITED (closes the fast-retry double-process window) but
+      // BEST-EFFORT: a KV write error must never abort the message — a
+      // dropped reply is strictly worse than a rare duplicate.
       const dedupKey = `seen:${messageId}`;
       if (await env.KV.get(dedupKey)) {
         console.log(`[dedup] dropping duplicate mid=${u}`);
         return new Response('OK', { status: 200 });
       }
-      await env.KV.put(dedupKey, '1', { expirationTtl: 86400 });
+      try {
+        await env.KV.put(dedupKey, '1', { expirationTtl: 86400 });
+      } catch (e) {
+        console.log(`[dedup] put_failed mid=${u} err=${e.message}`);
+      }
 
       // -- Analytics: one event per handled message ---------------------------
       // `user` is hoisted so track() can read profile fields once Phase 1 has

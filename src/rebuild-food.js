@@ -353,11 +353,19 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   }
 
   // -- Send ------------------------------------------------------------------
-  // Footer goes on label scans only, AFTER the strictness ask (already folded
-  // into cleanResponse above), and only at send time — cleanResponse itself
-  // stays footer-free so the followup-pending check and history never see it.
+  // Footer goes on label scans only, and only at send time — cleanResponse
+  // itself stays footer-free so the followup-pending check and history never
+  // see it. Two suppressions:
+  //   - strictness ask appended this turn: the footer would sit between the
+  //     question and the user's numbered reply (a second "close")
+  //   - non-verdict replies ("send a clearer photo", fallback text): nothing
+  //     was checked, so "checked with Samta" would be wrong
   if (!cleanResponse) cleanResponse = "Let me know what you'd like to check 🙏🏾";
-  const footer = verdictFooter(messageType === 'image', env.BOT_WA_LINK);
+  const isVerdict = /^(✅|✋|⚠️)/.test(cleanResponse.trimStart());
+  const footer = verdictFooter(
+    messageType === 'image' && isVerdict && !setPendingThisTurn,
+    env.BOT_WA_LINK
+  );
   await sendMessage(phone, tithiFact + cleanResponse + footer, env);
 
   // -- Food follow-up pending ------------------------------------------------
