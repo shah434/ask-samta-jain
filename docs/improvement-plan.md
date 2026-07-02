@@ -167,7 +167,7 @@ would vanish.
 
 ---
 
-## PR-4 `[ ]` Onboarding magic moment + forward-ready verdicts (small, high leverage)
+## PR-4 `[~]` Onboarding magic moment + forward-ready verdicts (built on `feature/pr1-pr2-hardening-events`, deployed to staging — pending live verification)
 
 **What to fix**
 1. Welcome message is a 6-bullet menu with no single first action. The wow feature

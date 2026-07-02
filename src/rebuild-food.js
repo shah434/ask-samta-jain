@@ -5,7 +5,7 @@ import { formatEventsForClaude } from './calendar.js';
 import { callClaude, CLAUDE_UNAVAILABLE } from './claude.js';
 import { sendMessage } from './whatsapp.js';
 import { updateUser } from './database.js';
-import { buildSystemPrompt, buildHistoryMessages, buildHistoryUpdate, stripTags, stripLevelMenu, stripLeadingFalseVerdict } from './utils.js';
+import { buildSystemPrompt, buildHistoryMessages, buildHistoryUpdate, stripTags, stripLevelMenu, stripLeadingFalseVerdict, verdictFooter } from './utils.js';
 import { searchProductIngredients } from './search.js';
 import { serializePending, readPending } from './pending.js';
 import { getStrictnessQuestion } from './onboarding.js';
@@ -353,8 +353,12 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   }
 
   // -- Send ------------------------------------------------------------------
+  // Footer goes on label scans only, AFTER the strictness ask (already folded
+  // into cleanResponse above), and only at send time — cleanResponse itself
+  // stays footer-free so the followup-pending check and history never see it.
   if (!cleanResponse) cleanResponse = "Let me know what you'd like to check 🙏🏾";
-  await sendMessage(phone, tithiFact + cleanResponse, env);
+  const footer = verdictFooter(messageType === 'image', env.BOT_WA_LINK);
+  await sendMessage(phone, tithiFact + cleanResponse + footer, env);
 
   // -- Food follow-up pending ------------------------------------------------
   // Set when Claude ended with a question OR generated a numbered menu.

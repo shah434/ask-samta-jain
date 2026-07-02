@@ -8,6 +8,10 @@ compatibility_date = "2024-01-01"
 # worker.js scheduled() branches on event.cron to pick the job.
 crons = ["0 0 * * *", "*/15 * * * *"]
 
+[vars]
+# Public click-to-chat link appended to label-scan verdicts (see verdictFooter).
+BOT_WA_LINK = "wa.me/19387770555"
+
 [[kv_namespaces]]
 binding = "KV"
 id = "2852615bc61a4b0b9f6528c4fced5c81"
@@ -20,6 +24,12 @@ invocation_logs = true
 
 [env.staging]
 name = "greenbite-staging"
+
+# Named environments do NOT inherit top-level [vars] — must repeat here.
+# Points at the PROD number on purpose: the footer's job is to lead forwarded
+# verdicts back to the public bot, even when testing from staging.
+[env.staging.vars]
+BOT_WA_LINK = "wa.me/19387770555"
 
 [[env.staging.kv_namespaces]]
 binding = "KV"
