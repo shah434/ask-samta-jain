@@ -381,7 +381,13 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   console.log(`[perf] sent=${Date.now() - t0}ms TOTAL`);
 
   // -- History (deferred) ----------------------------------------------------
-  ctx.waitUntil(updateUser(phone, buildHistoryUpdate(user, text, cleanResponse), env));
+  // Captionless images used to store q='' which buildHistoryMessages silently
+  // drops — the scan never entered history and "what did we just discuss?"
+  // answered from an older exchange. Store a photo placeholder instead.
+  const historyQuestion = text || (messageType === 'image'
+    ? `[sent a photo${productName ? ` of ${productName}` : ' of a food label'}]`
+    : text);
+  ctx.waitUntil(updateUser(phone, buildHistoryUpdate(user, historyQuestion, cleanResponse), env));
 
   return true;
 }

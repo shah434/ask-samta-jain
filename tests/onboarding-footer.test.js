@@ -25,16 +25,17 @@ describe('getWelcomeMessage — single magic-moment CTA', () => {
 });
 
 describe('verdictFooter', () => {
-  it('label scan + link → attribution with wa.me link', () => {
+  it('label scan + link → forward CTA with wa.me link and Samta attribution', () => {
     const f = verdictFooter(true, 'wa.me/19387770555');
-    expect(f).toContain('checked with Samta');
+    expect(f).toContain('Forward this to friends & family');
+    expect(f).toContain('Samta');
     expect(f).toContain('wa.me/19387770555');
     expect(f.startsWith('\n\n')).toBe(true); // visually separate from verdict
   });
 
-  it('label scan, no link configured → attribution only, no dangling space', () => {
+  it('label scan, no link configured → CTA only, no dangling separator', () => {
     const f = verdictFooter(true, undefined);
-    expect(f).toContain('checked with Samta');
+    expect(f).toContain('Forward this to friends & family');
     expect(f).not.toContain('wa.me');
     expect(f.trimEnd()).toBe(f); // no trailing whitespace
   });
