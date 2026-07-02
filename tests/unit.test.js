@@ -37,16 +37,16 @@ describe('profile_update journey', () => {
     expect(r.params.strictness_level).toBe('flex');
   });
 
-  it('"make me very strict" → profile_update, very_strict', () => {
+  it('"make me very strict" → profile_update, strict (backward-compat synonym)', () => {
     const r = classify('make me very strict');
     expect(r.journey).toBe('profile_update');
-    expect(r.params.strictness_level).toBe('very_strict');
+    expect(r.params.strictness_level).toBe('strict');
   });
 
-  it('"relaxed" (bare) → profile_update, relaxed', () => {
+  it('"relaxed" (bare) → profile_update, flex (backward-compat synonym)', () => {
     const r = classify('relaxed');
     expect(r.journey).toBe('profile_update');
-    expect(r.params.strictness_level).toBe('relaxed');
+    expect(r.params.strictness_level).toBe('flex');
   });
 
   it('"set me to flex" → profile_update, flex', () => {
