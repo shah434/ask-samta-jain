@@ -21,7 +21,7 @@ There is no local dev server — the worker runs exclusively on Cloudflare. Live
 - Deploy to staging for live testing: `npx wrangler deploy --env staging`
   - Staging worker URL: `greenbite-staging.<your-subdomain>.workers.dev`
   - Staging has its own KV namespace (isolated from prod data)
-  - Staging shares the same Supabase DB — use a test phone number, not real users
+  - Staging has its OWN Supabase project (separate from prod) — schema migrations must be run in BOTH SQL editors
 - When satisfied, open a PR → merge to `main` → `npx wrangler deploy`
 - Never deploy to prod directly from a feature branch
 

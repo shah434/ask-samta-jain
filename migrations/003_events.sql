@@ -1,6 +1,6 @@
 -- 003_events.sql — analytics events table (one row per handled message).
--- Run in the Supabase SQL editor. NOTE: staging shares the prod Supabase DB,
--- so this table serves both; filter test phone hashes out of analyses.
+-- Staging and prod use SEPARATE Supabase projects — run this in BOTH SQL
+-- editors: staging's now (for staging testing), prod's before the prod deploy.
 
 create table if not exists events (
   id bigint generated always as identity primary key,
