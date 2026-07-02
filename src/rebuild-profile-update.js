@@ -24,11 +24,11 @@ export async function handleProfileUpdate(phone, text, user, intent, env) {
   // Check this BEFORE pending so "set my strictness to strict" always wins over
   // a stale pending strictness ask.
   const strictness = intent.params.strictness_level
-    // Fallback: 1–5 reply to a pending strictness ask
+    // Fallback: 1–3 reply to a pending strictness ask
     || (pending?.need === 'strictness' ? parseStrictnessInput(text) : null);
   if (strictness) {
     await updateUser(phone, { strictness, pending_action: null }, env);
-    await sendMessage(phone, `Got it 🙏🏾 set you to *${labelFor(strictness)}*.\n\nTo change it later, just send *change my strictness to* and your level (Very Strict, Strict, Moderate, Flexible, or Relaxed).`, env);
+    await sendMessage(phone, `Got it 🙏🏾 set you to *${labelFor(strictness)}*.\n\nTo change it later, just send *change my strictness to* and your level (Strict, Moderate, or Flexible).`, env);
     return true;
   }
 
