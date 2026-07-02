@@ -9,7 +9,7 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done
 
 ---
 
-## PR-1 `[~]` Quick hardening (built on `feature/pr1-pr2-hardening-events`, deployed to staging — pending live verification)
+## PR-1 `[x]` Quick hardening (staging-verified 2026-07-02 — pending prod merge)
 
 **What to fix**
 1. Remove the `test_reminders` debug endpoint (`worker.js` ~lines 116–136). Marked
@@ -57,7 +57,7 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done
 
 ---
 
-## PR-2 `[~]` Events table + retention metrics (built on `feature/pr1-pr2-hardening-events`, deployed to staging — REQUIRES `migrations/003_events.sql` run in Supabase SQL editor)
+## PR-2 `[x]` Events table + retention metrics (staging-verified 2026-07-02 — run migrations 000 + 003 in PROD Supabase before/at merge)
 
 **What to fix**
 No analytics exist. `console.log` → `wrangler tail` is ephemeral. We cannot measure
@@ -167,7 +167,7 @@ would vanish.
 
 ---
 
-## PR-4 `[~]` Onboarding magic moment + forward-ready verdicts (built on `feature/pr1-pr2-hardening-events`, deployed to staging — pending live verification)
+## PR-4 `[x]` Onboarding magic moment + forward-ready verdicts (staging-verified 2026-07-02 — footer copy is now a forward CTA; suppressed on strictness-ask turns and non-verdict replies)
 
 **What to fix**
 1. Welcome message is a 6-bullet menu with no single first action. The wow feature
