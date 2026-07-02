@@ -73,6 +73,23 @@ export function stripTags(text) {
   return (text || '').replace(/<[^>]*>/g, '').trim();
 }
 
+// Short stable hash for phone numbers — the ONLY identifier that may appear in
+// logs and the events table. Never log a raw phone number. Memoized because the
+// same phone is hashed many times per request across modules.
+const phoneHashCache = new Map();
+export async function hashPhone(phone) {
+  const p = phone || '';
+  const cached = phoneHashCache.get(p);
+  if (cached) return cached;
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(p));
+  const h = Array.from(new Uint8Array(buf))
+    .map(b => b.toString(16).padStart(2, '0'))
+    .join('')
+    .slice(0, 8);
+  if (phoneHashCache.size < 1000) phoneHashCache.set(p, h);
+  return h;
+}
+
 // For unset users: Claude sometimes opens with ✋ NOT SAFE (a Step 1 verdict)
 // for a level-dependent food like alcohol, then self-corrects to the proper
 // threshold line ("✅ SAFE if you're Flexible..."). The opening NOT SAFE
