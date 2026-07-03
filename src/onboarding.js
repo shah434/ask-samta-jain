@@ -47,7 +47,7 @@ export function getStrictnessDetails(community) {
 const JAIN_BLURBS = {
   strict:   'no onion, garlic, or potato — dairy and most veg ok',
   moderate: 'no onion, garlic, or potato — other roots, ginger & fermented foods are fine',
-  flex:     'full veg — onion, garlic & potato ok; no meat, fish, eggs, or animal-derived',
+  flex:     'full veg — onion, garlic & potato ok; no meat, fish or animal-derived',
 };
 const BAPS_BLURBS = {
   strict:   'no onion/garlic in any form',
