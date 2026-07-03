@@ -230,3 +230,21 @@ describe('sendList fallback', () => {
     expect(fallback.text.body).toBe('CLASSIC NUMBERED MENU');
   });
 });
+
+describe('fasting menus — interactive forms stay in lock-step with the typed flow', () => {
+  it('FAST_MENU_LIST rows: ids 1-8 each resolve to real rules; caps respected', async () => {
+    const { FAST_MENU_LIST, UPVAS_MENU_BUTTONS, rulesForNumber, FAST_MENU } = await import('../src/fasting-rules.js');
+    expect(FAST_MENU_LIST.rows).toHaveLength(8);
+    for (const row of FAST_MENU_LIST.rows) {
+      expect(rulesForNumber(parseInt(row.id, 10))).toBeTruthy(); // tap id → real rules
+      expect(row.title.length).toBeLessThanOrEqual(24);
+      expect(row.description.length).toBeLessThanOrEqual(72);
+      // verbatim rule: every row's wording must exist in the classic text menu
+      expect(FAST_MENU).toContain(row.title);
+      expect(FAST_MENU).toContain(row.description);
+    }
+    expect(FAST_MENU_LIST.fallbackText).toBe(FAST_MENU);
+    expect(UPVAS_MENU_BUTTONS.buttons.map(b => b.id)).toEqual(['1', '2']);
+    for (const b of UPVAS_MENU_BUTTONS.buttons) expect(b.title.length).toBeLessThanOrEqual(20);
+  });
+});

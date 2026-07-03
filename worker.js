@@ -5,7 +5,7 @@
 // ============================================
 import { classify } from './src/classify.js';
 import { readPending, serializePending } from './src/pending.js';
-import { rulesFor, rulesForNumber, FAST_MENU, UPVAS_MENU } from './src/fasting-rules.js';
+import { rulesFor, rulesForNumber, FAST_MENU_LIST, UPVAS_MENU_BUTTONS } from './src/fasting-rules.js';
 import { handleRebuildSunset, rebuildSunsetClaims } from './src/rebuild-sunset.js';
 import { handleRebuildRestaurant, rebuildRestaurantClaims } from './src/rebuild-restaurant.js';
 import { handleCityUpdate, cityUpdateClaims } from './src/rebuild-city-update.js';
@@ -13,7 +13,7 @@ import { handleProfileUpdate, profileUpdateClaims } from './src/rebuild-profile-
 import { handleRebuildTithi, tithiClaims } from './src/rebuild-tithi.js';
 import { getUser, createUser, updateUser, deleteUser, fetchPendingAction, fetchProfile } from './src/database.js';
 import { routeFallback } from './src/route-fallback.js';
-import { sendMessage, sendButtons, sendReaction, sendImage, getImageAsBase64 } from './src/whatsapp.js';
+import { sendMessage, sendButtons, sendList, sendReaction, sendImage, getImageAsBase64 } from './src/whatsapp.js';
 import { handleRebuildFood } from './src/rebuild-food.js';
 import { commitReminder, clearReminders, activeReminders, cancelSummary, confirmText, dispatchDueReminders, listRemindersText } from './src/reminders.js';
 import { DEFAULT_DIET, getWelcomeMessage, getStrictnessDetails, getStrictnessButtons } from './src/onboarding.js';
@@ -702,7 +702,7 @@ export default {
               // Bare upvas from inside the fast menu → ask sub-type
               const rec = serializePending({ need: 'upvas_pick', intent: rbIntent });
               await updateUser(phone, { pending_action: rec }, env);
-              await sendMessage(phone, UPVAS_MENU, env);
+              await sendButtons(phone, UPVAS_MENU_BUTTONS.body, UPVAS_MENU_BUTTONS.buttons, env);
               return new Response('OK', { status: 200 });
             } else {
               const rules = rulesFor(ft);
@@ -725,14 +725,14 @@ export default {
             if (ft === 'pachkhan_general') {
               const rec = serializePending({ need: 'fast_pick', intent: rbIntent });
               await updateUser(phone, { pending_action: rec }, env);
-              await sendMessage(phone, FAST_MENU, env);
+              await sendList(phone, FAST_MENU_LIST.body, FAST_MENU_LIST.buttonLabel, FAST_MENU_LIST.rows, env, FAST_MENU_LIST.fallbackText);
               return new Response('OK', { status: 200 });
             }
             // Bare "upvas" with no specific food → ask sub-type
             if (ft === 'upvas') {
               const rec = serializePending({ need: 'upvas_pick', intent: rbIntent });
               await updateUser(phone, { pending_action: rec }, env);
-              await sendMessage(phone, UPVAS_MENU, env);
+              await sendButtons(phone, UPVAS_MENU_BUTTONS.body, UPVAS_MENU_BUTTONS.buttons, env);
               return new Response('OK', { status: 200 });
             }
             const rules = rulesFor(ft);
