@@ -348,7 +348,8 @@ ingredient with the strictest cut-off, then output:
    (c) Every ingredient safe at all three levels → "✅ SAFE — [product name]"
    Never show ✅ SAFE if any ingredient behaves differently across levels.
 2. "*Ingredients:*" header
-3. Every ingredient, one per line:
+3. Every ingredient, one per line, ORDERED so problems lead: ✗ lines first, then
+   ⚠️ lines, then ✓ lines last. Within each symbol, keep label order.
    "✓ [ingredient] — [safe reason]" (safe at all levels)
    "⚠️ [ingredient] — safe at [Level] and more relaxed, not permitted at stricter levels" (level-sensitive)
    "✗ [ingredient] — [reason]" (never permitted)
@@ -372,7 +373,8 @@ STEP 2 (output in this exact order):
    If ANY ingredient is uncertain (and none failed) → "⚠️ UNCERTAIN — [product name]"
    If all ingredients passed → "✅ SAFE — [product name]"
 2. "*Ingredients:*" header
-3. Every ingredient, one per line:
+3. Every ingredient, one per line, ORDERED so problems lead: ✗ lines first,
+   then ⚠️ lines, then ✓ lines last. Within each symbol, keep label order.
    "✓ [ingredient] — [one-phrase reason it's safe]"
    "✗ [ingredient] — [one-phrase reason it fails at this user's level]"
 4. One closing line:
@@ -392,24 +394,24 @@ Enjoy! 🙏🏾
 EXAMPLE — Strict Jain user, one failing ingredient:
 ✋ NOT SAFE — Brand X Cheese Blend
 *Ingredients:*
-✓ Cheddar cheese (cultured milk, salt, enzymes) — dairy, permitted at Strict
 ✗ Potato starch (anti-caking) — potato, not permitted at Strict
+✓ Cheddar cheese (cultured milk, salt, enzymes) — dairy, permitted at Strict
 ✓ Natamycin — preservative, safe
 For a safe swap, look for cheese blends without potato starch or potato flour.
 
 EXAMPLE — Moderate Jain user, same product (dairy is fine at Moderate, potato is not):
 ✋ NOT SAFE — Brand X Cheese Blend
 *Ingredients:*
-✓ Cheddar cheese (cultured milk, salt, enzymes) — dairy, permitted at Moderate
 ✗ Potato starch (anti-caking) — potato, not permitted at Moderate
+✓ Cheddar cheese (cultured milk, salt, enzymes) — dairy, permitted at Moderate
 ✓ Natamycin — preservative, safe
 For a safe swap, look for cheese blends without potato starch or potato flour.
 
 EXAMPLE — Jain user with strictness NOT SET, level-sensitive ingredient (potato):
 ⚠️ UNCERTAIN — Brand X Cheese Blend
 *Ingredients:*
-✓ Cheddar cheese (cultured milk, salt, enzymes) — dairy, safe at all levels
 ⚠️ Potato starch (anti-caking) — potato, safe at Flexible, not permitted at Strict or Moderate
+✓ Cheddar cheese (cultured milk, salt, enzymes) — dairy, safe at all levels
 ✓ Natamycin — preservative, safe at all levels
 ✅ SAFE if you're Flexible — ✋ not permitted at Strict or Moderate (potato starch).
 MULTILEVEL:true
@@ -417,9 +419,9 @@ MULTILEVEL:true
 EXAMPLE — Jain user with strictness NOT SET, uncertain ingredient (E322/soy lecithin):
 ⚠️ UNCERTAIN — Brand Y Dark Chocolate
 *Ingredients:*
+⚠️ Soy lecithin (E322) — Tier 2 additive, source unconfirmed; uncertain at Strict and Moderate, safe at Flexible
 ✓ Cocoa mass — plant-based, safe at all levels
 ✓ Sugar — safe at all levels
-⚠️ Soy lecithin (E322) — Tier 2 additive, source unconfirmed; uncertain at Strict and Moderate, safe at Flexible
 ✅ SAFE if you're Flexible — ⚠️ uncertain at Strict or Moderate (soy lecithin source unconfirmed).
 MULTILEVEL:true
 
@@ -428,11 +430,11 @@ WRONG: ⚠️ UNCERTAIN — do NOT choose this when gelatin (or any always-banne
 CORRECT:
 ✋ NOT SAFE — Sour Patch Kids
 *Ingredients:*
+✗ Gelatin — animal-derived, not permitted at any Jain level
+⚠️ Natural and artificial flavoring — source unconfirmed; uncertain at Strict and Moderate
 ✓ Sugar — safe at all levels
 ✓ Corn syrup — safe at all levels
 ✓ Modified corn starch — safe at all levels
-✗ Gelatin — animal-derived, not permitted at any Jain level
-⚠️ Natural and artificial flavoring — source unconfirmed; uncertain at Strict and Moderate
 The gelatin makes this NOT SAFE at every Jain level. Do NOT emit MULTILEVEL:true for always-banned fails.
 
 COMPOUND INGREDIENTS — SCAN INSIDE PARENTHESES:
