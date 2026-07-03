@@ -553,7 +553,12 @@ FORMAT (mirror label scan):
    - Any UNCERTAIN ingredient (and no NOT SAFE) → overall verdict is UNCERTAIN (⚠️)
    - All ingredients safe → overall verdict is SAFE (✅)
    Never write ✅ SAFE if the body flags anything as not permitted.
-2. Flag each concern on its own line with a one-phrase reason
+2. List EVERY ingredient, one per line, same as the label scan format:
+   "✓ [ingredient] — [one-phrase reason it's safe]"
+   "✗ [ingredient] — [one-phrase reason it's not safe]"
+   "⚠️ [ingredient] — [one-phrase reason it's uncertain]"
+   A safe ingredient is always ✓ with its OWN safe reason — never ✗ because a
+   different ingredient fails the whole product (see the shared rule above).
 3. Closing line: safe swap or pharmacist action — never a question
 
 ─── CAPSULE RULE (most common issue) ────────────────────────────────
