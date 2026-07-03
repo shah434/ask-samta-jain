@@ -74,33 +74,26 @@ ${lines}
 Type *details* to see what's included at each level before choosing.`;
 }
 
-// Row descriptions for the list form. WhatsApp caps descriptions at 72 chars,
-// so the two Jain blurbs that run long get a compressed variant here — same
-// meaning, tighter wording. The full blurbs still appear in the list body.
+// Row descriptions for the list form. The definitions live only in the rows
+// now (the message body is kept clean — just the question + escape hatch).
+// WhatsApp caps descriptions at 72 chars, so blurbs stay tight.
 const JAIN_ROW_BLURBS = {
   strict:   JAIN_BLURBS.strict,
   moderate: 'no onion/garlic/potato — other roots, ginger & fermented ok',
-  flex:     'full veg — onion, garlic & potato ok',
+  flex:     'no meat, fish, or animal-derived',
 };
 
 // List form of the strictness question (same style as the fasting menu: one
-// "Choose your level" button opening rows with a per-level description).
+// "Choose your diet" button opening rows with a per-level description).
 // Row IDs are '1'..'3' — the exact tokens the typed pending flow already
 // parses, so a tap and a typed digit take the identical code path. Used with
 // sendList(); fallbackText restores the classic typed question on send failure.
 export function getStrictnessList(community) {
-  const blurbs = community === 'baps' ? BAPS_BLURBS : JAIN_BLURBS;
   const rowBlurbs = community === 'baps' ? BAPS_BLURBS : JAIN_ROW_BLURBS;
   const intro = community === 'baps'
     ? 'So I can tailor future answers — which fits you?'
     : 'What dietary restriction do you usually follow?';
   const body = `${intro}
-
-*${LABELS.strict}* — ${blurbs.strict}
-
-*${LABELS.moderate}* — ${blurbs.moderate}
-
-*${LABELS.flex}* — ${blurbs.flex}
 
 Tap below to choose — or type *details* for the full breakdown.`;
   const rows = LEVELS.map(k => ({
@@ -108,6 +101,6 @@ Tap below to choose — or type *details* for the full breakdown.`;
     title: LABELS[k],
     description: rowBlurbs[k],
   }));
-  return { body, buttonLabel: 'Choose your level', rows, fallbackText: getStrictnessQuestion(community) };
+  return { body, buttonLabel: 'Choose your diet', rows, fallbackText: getStrictnessQuestion(community) };
 }
 
