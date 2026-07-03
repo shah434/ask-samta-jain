@@ -5,13 +5,12 @@
 import { cityJourneyClaims, handleCityJourney } from './rebuild-city-journey.js';
 import { getCalendarCached, formatEventsForClaude } from './calendar.js';
 import { callClaude, CLAUDE_UNAVAILABLE } from './claude.js';
-import { sendMessage } from './whatsapp.js';
+import { sendMessage, sendButtons } from './whatsapp.js';
 import { buildSystemPrompt, buildHistoryMessages, buildHistoryUpdate } from './utils.js';
 import { serializePending } from './pending.js';
 import { updateUser } from './database.js';
-import { LOCATION_SHARE_INVITE } from './prompts.js';
 import { computeTithiReminderOffer } from './reminder-schedule.js';
-import { offerText } from './reminders.js';
+import { offerText, offerButton } from './reminders.js';
 
 const TITHI_CLAIM_PATTERNS = [
   /\btoday\s+is\s+(a\s+)?(?:beej|bij|chaturdashi|chaumasi|paryushan(?:a)?|ekadashi|atthai|attham|chhath|punam|ashtami|nom|amavasya|purnima|fast day|tithi)\b/i,
@@ -76,8 +75,10 @@ async function answerTithi(phone, user, place, intent, env) {
   // skip Claude's response entirely and use a clean crafted message. This avoids
   // the "Tithis shift by location..." caveat Claude adds, and saves a Claude call.
   if (tithiOffer && !todayIsTithi && !needsFull) {
-    const fullReply = `Today isn't a listed tithi day — but tomorrow is ${tithiOffer.display} 🙏🏾\n\nWant a reminder tonight at 8:30 PM so you're prepared? Reply *yes*`;
-    await sendMessage(phone, fullReply, env);
+    const headline = `Today isn't a listed tithi day — but tomorrow is ${tithiOffer.display} 🙏🏾`;
+    const fullReply = `${headline}\n\nWant a reminder tonight at 8:30 PM so you're prepared? Reply *yes*`;
+    await sendMessage(phone, headline, env);
+    await sendButtons(phone, 'Want a reminder tonight at 8:30 PM so you\'re prepared?', [{ id: 'yes', title: 'Yes, remind me' }], env);
     const historyUpdate = buildHistoryUpdate(user, question, fullReply);
     const rec = serializePending({ need: 'reminder_confirm', intent: { journey: 'tithi', params: {} }, reminder: tithiOffer });
     if (rec) await updateUser(phone, { ...historyUpdate, pending_action: rec }, env);
@@ -85,11 +86,17 @@ async function answerTithi(phone, user, place, intent, env) {
     return;
   }
 
+  // Offer as a separate one-tap button message; history keeps the combined
+  // text (fullReply) so Claude retains context of what was offered.
   const fullReply = tithiOffer
     ? `${tithiFact + response}\n\n${offerText(tithiOffer)}`
     : tithiFact + response;
 
-  await sendMessage(phone, fullReply, env);
+  await sendMessage(phone, tithiFact + response, env);
+  if (tithiOffer) {
+    const ob = offerButton(tithiOffer);
+    await sendButtons(phone, ob.body, ob.buttons, env);
+  }
 
   const historyUpdate = buildHistoryUpdate(user, question, fullReply);
 
@@ -116,7 +123,7 @@ export async function handleRebuildTithi(phone, text, user, intent, env) {
 
   return handleCityJourney(phone, text, user, intent, env, {
     name: 'tithi',
-    askCityPrompt: `Which city and state are you in? (e.g. *San Diego, CA* or a US ZIP code) — I need it to get the right timezone 🙏🏾${LOCATION_SHARE_INVITE}`,
+    askCityPrompt: `Which city and state are you in? (e.g. *San Diego, CA* or a US ZIP code) — I need it for the right timezone. Or tap below to share your location 📍`,
     answer: answerTithi,
     fallbackToSaved: true, // if city saved, use it without re-asking
   });

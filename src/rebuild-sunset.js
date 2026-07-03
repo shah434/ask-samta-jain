@@ -11,14 +11,13 @@
 
 import { cityJourneyClaims, handleCityJourney } from './rebuild-city-journey.js';
 import { getSunForPlace, formatSunDataForClaude } from './sunset.js';
-import { sendMessage } from './whatsapp.js';
+import { sendMessage, sendButtons } from './whatsapp.js';
 import { callClaude, CLAUDE_UNAVAILABLE } from './claude.js';
 import { buildSystemPrompt, buildHistoryMessages, buildHistoryUpdate } from './utils.js';
 import { serializePending } from './pending.js';
 import { updateUser } from './database.js';
-import { LOCATION_SHARE_INVITE } from './prompts.js';
 import { computeSunReminderOffer } from './reminder-schedule.js';
-import { offerText } from './reminders.js';
+import { offerText, offerButton } from './reminders.js';
 
 export function rebuildSunsetClaims(user, intent, text) {
   return cityJourneyClaims(user, intent, 'sunset', text);
@@ -70,8 +69,15 @@ async function answerSunset(phone, user, place, intent, env) {
   if (!claudeIndicatesError && !reply.toLowerCase().includes(place.name.toLowerCase().split(',')[0])) {
     console.log(`[sunset] city_mismatch expected="${place.name}" reply="${reply.slice(0, 120)}"`);
   }
-  const outgoing = offer && pendingRec && !claudeAskedForCity && !claudeIndicatesError ? `${reply}\n\n${offerText(offer)}` : reply;
-  await sendMessage(phone, outgoing, env);
+  // Offer goes out as a separate one-tap button message; history still stores
+  // the combined text so Claude keeps full context of what was offered.
+  const offerActive = offer && pendingRec && !claudeAskedForCity && !claudeIndicatesError;
+  const outgoing = offerActive ? `${reply}\n\n${offerText(offer)}` : reply;
+  await sendMessage(phone, reply, env);
+  if (offerActive) {
+    const ob = offerButton(offer);
+    await sendButtons(phone, ob.body, ob.buttons, env);
+  }
 
   // Save history (+ pending offer) in ONE write to avoid a KV read-modify-write
   // race with a second updateUser.
@@ -83,7 +89,7 @@ async function answerSunset(phone, user, place, intent, env) {
 export async function handleRebuildSunset(phone, text, user, intent, env) {
   return handleCityJourney(phone, text, user, intent, env, {
     name: 'sunset',
-    askCityPrompt: `Which city should I check sunset for? (e.g. *San Diego, CA* or a US ZIP code) 🙏🏾${LOCATION_SHARE_INVITE}`,
+    askCityPrompt: `Which city should I check sunset for? (e.g. *San Diego, CA* or a US ZIP code) — or tap below to share your location 📍`,
     answer: answerSunset,
   });
 }

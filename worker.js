@@ -413,11 +413,18 @@ export default {
         const rec = serializePending({ need: 'delete_confirm', intent: { journey: 'food', params: {} } });
         console.log(`[delete] setting delete_confirm rec=${rec?.slice(0,60)}`);
         await updateUser(phone, { pending_action: rec }, env);
-        await sendImage(
+        // Buttons with the meme as the image header. IDs are the exact tokens
+        // the confirm handler already checks: 'YES' deletes, anything else
+        // (including 'cancel') cancels. Typed replies keep working.
+        await sendButtons(
           phone,
-          VIN_FAMILY_URL,
-          'Are you sure you want to leave the family? Reply YES to confirm, or anything else to cancel.',
-          env
+          'Are you sure you want to leave the family? This permanently removes your account and all saved data.',
+          [
+            { id: 'YES', title: 'Yes, delete me' },
+            { id: 'cancel', title: 'Cancel' },
+          ],
+          env,
+          VIN_FAMILY_URL
         );
         return new Response('OK', { status: 200 });
       }

@@ -21,7 +21,7 @@
 import { resolveLocation, formatCandidatePicker } from './resolveLocation.js';
 import { reverseGeocode } from './reverseGeocode.js';
 import { serializePending, readPending } from './pending.js';
-import { sendMessage } from './whatsapp.js';
+import { sendMessage, sendLocationRequest } from './whatsapp.js';
 import { updateUser, invalidateUserKV } from './database.js';
 
 // Does the new path own this turn for the given journey name?
@@ -303,10 +303,13 @@ export async function handleCityJourney(phone, text, user, intent, env, journey)
     return true;
   }
 
-  // Nothing usable → store pending(need:city, intent) and ask.
+  // Nothing usable → store pending(need:city, intent) and ask. The ask goes
+  // out as a native location-request message: a "Send location" button that
+  // opens WhatsApp's share UI directly. Typed city names still work — the
+  // pending resume path handles both a pin and text.
   const rec = serializePending({ need: 'city', intent });
   await updateUser(phone, { pending_action: rec }, env);
   user.pending_action = rec;
-  await sendMessage(phone, journey.askCityPrompt, env);
+  await sendLocationRequest(phone, journey.askCityPrompt, env);
   return true;
 }

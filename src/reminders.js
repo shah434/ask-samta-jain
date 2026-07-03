@@ -35,6 +35,16 @@ export function offerText(r) {
   }
 }
 
+// Button form of the offer: same wording minus the "Reply *yes*" tail (the
+// button replaces it). id 'yes' is the exact token the reminder_confirm
+// pending already accepts, so a tap and a typed "yes" take the same path.
+export function offerButton(r) {
+  return {
+    body: offerText(r).replace(/\s*Reply \*yes\*\s*$/i, ''),
+    buttons: [{ id: 'yes', title: 'Yes, remind me' }],
+  };
+}
+
 // The confirmation sent right after the user says "yes".
 export function confirmText(r) {
   switch (r.fire) {

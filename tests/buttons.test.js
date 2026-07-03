@@ -128,3 +128,57 @@ describe('classify — level-less strictness change shows the picker', () => {
     expect(classify('change my city to Boston').journey).toBe('city_update');
   });
 });
+
+describe('offerButton — reminder offer as one tap', () => {
+  it('strips the "Reply *yes*" tail and carries the yes token', async () => {
+    const { offerButton } = await import('../src/reminders.js');
+    const r = { type: 'sunset', day: 'today', fire: 'before_sunset', display: '8:31 PM', city: 'Brooklyn' };
+    const ob = offerButton(r);
+    expect(ob.body).toContain('remind you 1 hour before sunset');
+    expect(ob.body).not.toMatch(/reply \*yes\*/i);
+    expect(ob.buttons).toEqual([{ id: 'yes', title: 'Yes, remind me' }]);
+  });
+});
+
+describe('sendButtons — image header (delete-confirm meme)', () => {
+  it('includes the header when a URL is passed', async () => {
+    const { sendButtons } = await import('../src/whatsapp.js');
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', fetchMock);
+    await sendButtons('1', 'Sure?', [{ id: 'YES', title: 'Yes, delete me' }], 
+      { PHONE_NUMBER_ID: 'p', WHATSAPP_TOKEN: 't' }, 'https://example.com/vin.png');
+    const payload = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(payload.interactive.header).toEqual({ type: 'image', image: { link: 'https://example.com/vin.png' } });
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('sendLocationRequest', () => {
+  const env = { PHONE_NUMBER_ID: 'p', WHATSAPP_TOKEN: 't' };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('sends the native location_request_message payload', async () => {
+    const { sendLocationRequest } = await import('../src/whatsapp.js');
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', fetchMock);
+    await sendLocationRequest('1', 'Which city?', env);
+    const payload = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(payload.interactive.type).toBe('location_request_message');
+    expect(payload.interactive.action).toEqual({ name: 'send_location' });
+    expect(payload.interactive.body.text).toBe('Which city?');
+  });
+
+  it('falls back to text + manual share instructions on failure', async () => {
+    const { sendLocationRequest } = await import('../src/whatsapp.js');
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 400, text: async () => 'nope' })
+      .mockResolvedValueOnce({ ok: true });
+    vi.stubGlobal('fetch', fetchMock);
+    await sendLocationRequest('1', 'Which city?', env);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const fallback = JSON.parse(fetchMock.mock.calls[1][1].body);
+    expect(fallback.type).toBe('text');
+    expect(fallback.text.body).toContain('Which city?');
+    expect(fallback.text.body).toMatch(/Share Current Location/i); // manual instructions restored
+  });
+});

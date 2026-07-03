@@ -3,6 +3,7 @@
 // ============================================
 
 import { hashPhone } from './utils.js';
+import { LOCATION_SHARE_INVITE } from './prompts.js';
 
 const WA_BASE = `https://graph.facebook.com/v22.0`;
 
@@ -38,7 +39,7 @@ export async function sendMessage(to, text, env) {
 // title is capped at 20 chars (WhatsApp hard limit). On ANY send failure this
 // falls back to the equivalent numbered-text message, so a stored pending is
 // never left waiting on a question the user can't see.
-export async function sendButtons(to, bodyText, buttons, env) {
+export async function sendButtons(to, bodyText, buttons, env, headerImageUrl = null) {
   const capped = buttons.slice(0, 3);
   const res = await fetch(
     `${WA_BASE}/${env.PHONE_NUMBER_ID}/messages`,
@@ -54,6 +55,7 @@ export async function sendButtons(to, bodyText, buttons, env) {
         type: 'interactive',
         interactive: {
           type: 'button',
+          ...(headerImageUrl ? { header: { type: 'image', image: { link: headerImageUrl } } } : {}),
           body: { text: bodyText },
           action: {
             buttons: capped.map(b => ({
@@ -70,6 +72,38 @@ export async function sendButtons(to, bodyText, buttons, env) {
     console.log(`[whatsapp] sendButtons_error status=${res.status} to=${await hashPhone(to)} body=${errBody.slice(0, 200)} — falling back to text`);
     const textVersion = `${bodyText}\n\n${capped.map(b => `${b.id} — ${b.title}`).join('\n')}`;
     await sendMessage(to, textVersion, env);
+  }
+}
+
+// Native "share location" request — renders a Send Location button that opens
+// WhatsApp's location UI directly. The share arrives as a normal 'location'
+// message (already fully handled by the pin path). On failure, falls back to
+// plain text with the manual share instructions, so the ask never dies.
+export async function sendLocationRequest(to, bodyText, env) {
+  const res = await fetch(
+    `${WA_BASE}/${env.PHONE_NUMBER_ID}/messages`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.WHATSAPP_TOKEN}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        to,
+        type: 'interactive',
+        interactive: {
+          type: 'location_request_message',
+          body: { text: bodyText },
+          action: { name: 'send_location' },
+        },
+      })
+    }
+  );
+  if (!res.ok) {
+    const errBody = await res.text();
+    console.log(`[whatsapp] sendLocationRequest_error status=${res.status} to=${await hashPhone(to)} body=${errBody.slice(0, 200)} — falling back to text`);
+    await sendMessage(to, bodyText + LOCATION_SHARE_INVITE, env);
   }
 }
 
