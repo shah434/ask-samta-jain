@@ -327,6 +327,14 @@ skincare, supplements, medicine.
 
 Format — follow these steps mentally, then output in the order shown:
 
+RULE — EACH INGREDIENT'S SYMBOL REFLECTS ONLY THAT INGREDIENT:
+Never mark a safe ingredient ✗ because a DIFFERENT ingredient fails the whole
+product. A product can be ✋ NOT SAFE while still listing its safe ingredients
+as ✓ — see the gelatin example below: Sugar, Corn syrup, and Modified corn
+starch stay ✓ even though Gelatin alone makes the product NOT SAFE. The reason
+text on a ✓ line explains why THAT ingredient is fine, never why the product
+overall failed.
+
 STRICTNESS NOT SET — label scan format:
 The three levels nest, so each ingredient has a single cut-off (the most relaxed
 level at which it is still not permitted). Scan every ingredient, find the
