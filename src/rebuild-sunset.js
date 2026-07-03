@@ -12,7 +12,7 @@
 import { cityJourneyClaims, handleCityJourney } from './rebuild-city-journey.js';
 import { getSunForPlace, formatSunDataForClaude } from './sunset.js';
 import { sendMessage } from './whatsapp.js';
-import { callClaude } from './claude.js';
+import { callClaude, CLAUDE_UNAVAILABLE } from './claude.js';
 import { buildSystemPrompt, buildHistoryMessages, buildHistoryUpdate } from './utils.js';
 import { serializePending } from './pending.js';
 import { updateUser } from './database.js';
@@ -44,6 +44,12 @@ async function answerSunset(phone, user, place, intent, env) {
   const kind = intent.params?.sun_kind || 'sunset';
   const when = askedDay === 'tomorrow' ? ' tomorrow' : '';
   const reply = await callClaude([...buildHistoryMessages(user), { role: 'user', content: `${kind}${when}` }], system, env, 150);
+  if (reply === null) {
+    // API failure — apologise and skip history/pending writes entirely.
+    otherDayPromise.catch(() => {}); // in-flight; suppress unhandled rejection
+    await sendMessage(phone, CLAUDE_UNAVAILABLE, env);
+    return;
+  }
 
   // -- Reminder offer (opt-in) -----------------------------------------------
   const otherSun = await otherDayPromise;

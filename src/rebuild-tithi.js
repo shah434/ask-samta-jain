@@ -4,7 +4,7 @@
 
 import { cityJourneyClaims, handleCityJourney } from './rebuild-city-journey.js';
 import { getCalendarCached, formatEventsForClaude } from './calendar.js';
-import { callClaude } from './claude.js';
+import { callClaude, CLAUDE_UNAVAILABLE } from './claude.js';
 import { sendMessage } from './whatsapp.js';
 import { buildSystemPrompt, buildHistoryMessages, buildHistoryUpdate } from './utils.js';
 import { serializePending } from './pending.js';
@@ -40,6 +40,11 @@ async function answerTithi(phone, user, place, intent, env) {
   // Use the original user question stored in intent params
   const question = intent.params?.original_text || 'What tithi is today?';
   let response = await callClaude([...buildHistoryMessages(user), { role: 'user', content: question }], system, env, 200);
+  if (response === null) {
+    // API failure — apologise and skip history/pending writes entirely.
+    await sendMessage(phone, CLAUDE_UNAVAILABLE, env);
+    return;
+  }
 
   // Strip calendar markers
   response = response

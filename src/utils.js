@@ -73,6 +73,23 @@ export function stripTags(text) {
   return (text || '').replace(/<[^>]*>/g, '').trim();
 }
 
+// Short stable hash for phone numbers — the ONLY identifier that may appear in
+// logs and the events table. Never log a raw phone number. Memoized because the
+// same phone is hashed many times per request across modules.
+const phoneHashCache = new Map();
+export async function hashPhone(phone) {
+  const p = phone || '';
+  const cached = phoneHashCache.get(p);
+  if (cached) return cached;
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(p));
+  const h = Array.from(new Uint8Array(buf))
+    .map(b => b.toString(16).padStart(2, '0'))
+    .join('')
+    .slice(0, 8);
+  if (phoneHashCache.size < 1000) phoneHashCache.set(p, h);
+  return h;
+}
+
 // For unset users: Claude sometimes opens with ✋ NOT SAFE (a Step 1 verdict)
 // for a level-dependent food like alcohol, then self-corrects to the proper
 // threshold line ("✅ SAFE if you're Flexible..."). The opening NOT SAFE
@@ -98,6 +115,15 @@ export function stripLevelMenu(text) {
     .replace(/^\s*[1-5]\s*[—–-]\s*(?:very strict|strict|moderate|flex(?:ible)?|relaxed)\b.*$/gim, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+// Attribution footer for label-scan verdicts only. A forwarded verdict loses
+// all context — this line survives the forward and carries the way back to the
+// bot. Appended at SEND time only, never stored in history, so Claude never
+// sees it and can't start mimicking it.
+export function verdictFooter(isLabelScan, botLink) {
+  if (!isLabelScan) return '';
+  return `\n\n— Forward this to friends & family 🙏🏾 Samta${botLink ? ` · ${botLink}` : ''}`;
 }
 
 // Wraps fetch with an AbortController timeout. Throws AbortError if exceeded.

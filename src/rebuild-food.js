@@ -2,10 +2,10 @@
 // This is the default journey — everything that isn't claimed by another handler.
 
 import { formatEventsForClaude } from './calendar.js';
-import { callClaude } from './claude.js';
+import { callClaude, CLAUDE_UNAVAILABLE } from './claude.js';
 import { sendMessage } from './whatsapp.js';
 import { updateUser } from './database.js';
-import { buildSystemPrompt, buildHistoryMessages, buildHistoryUpdate, stripTags, stripLevelMenu, stripLeadingFalseVerdict } from './utils.js';
+import { buildSystemPrompt, buildHistoryMessages, buildHistoryUpdate, stripTags, stripLevelMenu, stripLeadingFalseVerdict, verdictFooter } from './utils.js';
 import { searchProductIngredients } from './search.js';
 import { serializePending, readPending } from './pending.js';
 import { getStrictnessQuestion } from './onboarding.js';
@@ -75,6 +75,12 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
       }], system, env, 600, ctx);
       console.log(`[perf] claude_done=${Date.now() - t0}ms`);
 
+      // API failure — apologise and stop. No history write, no strictness ask.
+      if (firstReply === null) {
+        await sendMessage(phone, CLAUDE_UNAVAILABLE, env);
+        return true;
+      }
+
       // Fallback: Claude sometimes ignores the PRODUCT: format and writes a
       // conversational response instead. If it mentions it can't read the ingredient
       // list but named the product, extract the name and continue as Branch B.
@@ -96,11 +102,11 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
               { type: 'text', text: 'What product is shown in this image? Reply in exactly this format and nothing else:\nPRODUCT: [full product name and brand]' }
             ]
           }], system, env, 30, ctx);
-          if (retryReply.trim().toUpperCase().startsWith('PRODUCT:')) {
+          if (retryReply && retryReply.trim().toUpperCase().startsWith('PRODUCT:')) {
             resolvedFirstReply = retryReply.trim();
             console.log(`[image] name_extract_retry success="${retryReply.trim()}"`);
           } else {
-            console.log(`[image] name_extract_retry failed response="${retryReply.trim()}" latency=${Date.now() - t0}ms`);
+            console.log(`[image] name_extract_retry failed response="${(retryReply || '').trim()}" latency=${Date.now() - t0}ms`);
             await sendMessage(phone, `I can see the front of the package but not the ingredient list. Can you send a photo of the back label? 🙏🏾`, env);
             return true;
           }
@@ -153,6 +159,12 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
     console.log(`[perf] claude_start=${Date.now() - t0}ms`);
     response = await callClaude(claudeMessages, system, env, scanBranch === 'B' ? 400 : 250, ctx);
     console.log(`[perf] claude_done=${Date.now() - t0}ms`);
+  }
+
+  // API failure — apologise and stop. No verdict correction, no history write.
+  if (response === null) {
+    await sendMessage(phone, CLAUDE_UNAVAILABLE, env);
+    return true;
   }
 
   // MULTILEVEL marker: the prompt emits this for an unset user when the verdict
@@ -341,8 +353,20 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   }
 
   // -- Send ------------------------------------------------------------------
+  // Footer goes on label scans only, and only at send time — cleanResponse
+  // itself stays footer-free so the followup-pending check and history never
+  // see it. Two suppressions:
+  //   - strictness ask appended this turn: the footer would sit between the
+  //     question and the user's numbered reply (a second "close")
+  //   - non-verdict replies ("send a clearer photo", fallback text): nothing
+  //     was checked, so "checked with Samta" would be wrong
   if (!cleanResponse) cleanResponse = "Let me know what you'd like to check 🙏🏾";
-  await sendMessage(phone, tithiFact + cleanResponse, env);
+  const isVerdict = /^(✅|✋|⚠️)/.test(cleanResponse.trimStart());
+  const footer = verdictFooter(
+    messageType === 'image' && isVerdict && !setPendingThisTurn,
+    env.BOT_WA_LINK
+  );
+  await sendMessage(phone, tithiFact + cleanResponse + footer, env);
 
   // -- Food follow-up pending ------------------------------------------------
   // Set when Claude ended with a question OR generated a numbered menu.
@@ -357,7 +381,13 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   console.log(`[perf] sent=${Date.now() - t0}ms TOTAL`);
 
   // -- History (deferred) ----------------------------------------------------
-  ctx.waitUntil(updateUser(phone, buildHistoryUpdate(user, text, cleanResponse), env));
+  // Captionless images used to store q='' which buildHistoryMessages silently
+  // drops — the scan never entered history and "what did we just discuss?"
+  // answered from an older exchange. Store a photo placeholder instead.
+  const historyQuestion = text || (messageType === 'image'
+    ? `[sent a photo${productName ? ` of ${productName}` : ' of a food label'}]`
+    : text);
+  ctx.waitUntil(updateUser(phone, buildHistoryUpdate(user, historyQuestion, cleanResponse), env));
 
   return true;
 }

@@ -7,16 +7,17 @@ import { LEVELS, LABELS, ORDINAL } from './strictness.js';
 // Default community for new users. Change when BAPS launches.
 export const DEFAULT_DIET = 'jain';
 
+// One clear first action (the label scan is the "magic moment"), then a short
+// "you can also" list. Resist growing this back into a six-bullet menu — a new
+// user should know exactly what to do first.
 export function getWelcomeMessage() {
   return `Hello 🙏🏾 I'm Samta — your daily Jain helper. You can chat with me like a friend.
 
-Just send any of these to get started:
+📸 *Try this:* send a photo of any packaged food label, and I'll check every ingredient for you.
 
-• Is this food Jain friendly? (or send a photo)
-• Is this supplement safe? (send a photo)
-• What can I swap for eggs?
+You can also ask:
 • What time is sunset in my city?
-• When is the next tithi?
+• Is today a tithi?
 • Find veg restaurants near me
 
 Just type in your own words!`;

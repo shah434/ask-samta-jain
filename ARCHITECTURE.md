@@ -147,7 +147,9 @@ jain_calendar_events               community, strictness, city, timezone,
 ratelimit:{phone}:{date}           latitude, longitude, pending_action,
 spend:{date}                       history_1_q/a … history_3_q/a,
 pending_delete:{phone}             message_count
-log:image:{timestamp}
+log:image:{timestamp}            events table (one row per handled message —
+seen:{messageId}                   hashed phone + journey; analytics only,
+                                   written fire-and-forget via events.js)
 ```
 
 `getUser` reads KV first. On miss, fetches Supabase and writes KV. `updateUser` always writes Supabase then merges into KV. City writes must go through `updateUser` — never KV-only.

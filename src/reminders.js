@@ -12,6 +12,7 @@
 
 import { updateUser, fetchUsersWithDueReminders, fetchScheduledReminders } from './database.js';
 import { sendMessage } from './whatsapp.js';
+import { hashPhone } from './utils.js';
 
 // ── Wording ──────────────────────────────────────────────────────────────────
 // The offer line appended to the sun answer. Ends by inviting a "yes".
@@ -180,7 +181,7 @@ export async function dispatchDueReminders(env, now = new Date()) {
     // 2) Then SEND. A reminder past due can't be usefully retried, so even a
     //    closed session is just logged — it stays marked, no re-fire.
     if (!sessionOpen) {
-      console.log(`[reminder] skip_closed_session to=${phone} due=${due.length}`);
+      console.log(`[reminder] skip_closed_session to=${await hashPhone(phone)} due=${due.length}`);
       skipped += due.length;
       continue;
     }
@@ -188,10 +189,10 @@ export async function dispatchDueReminders(env, now = new Date()) {
     for (const r of due.sort((a, b) => Date.parse(a.send_at) - Date.parse(b.send_at))) {
       try {
         await sendMessage(phone, reminderText(r, footerText(remaining)), env);
-        console.log(`[reminder] sent type=${r.type} fire=${r.fire} to=${phone}`);
+        console.log(`[reminder] sent type=${r.type} fire=${r.fire} to=${await hashPhone(phone)}`);
         sent++;
       } catch (e) {
-        console.log(`[reminder] send_error to=${phone} err=${e.message}`);
+        console.log(`[reminder] send_error to=${await hashPhone(phone)} err=${e.message}`);
       }
     }
   }

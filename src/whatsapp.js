@@ -2,11 +2,13 @@
 // whatsapp.js — Meta WhatsApp API functions
 // ============================================
 
+import { hashPhone } from './utils.js';
+
 const WA_BASE = `https://graph.facebook.com/v22.0`;
 
 export async function sendMessage(to, text, env) {
   if (!text || !text.trim()) {
-    console.log(`[whatsapp] refused_empty_send to=${to}`);
+    console.log(`[whatsapp] refused_empty_send to=${await hashPhone(to)}`);
     return;
   }
   const res = await fetch(
@@ -27,7 +29,7 @@ export async function sendMessage(to, text, env) {
   );
   if (!res.ok) {
     const errBody = await res.text();
-    console.log(`[whatsapp] sendMessage_error status=${res.status} to=${to} body=${errBody.slice(0, 200)}`);
+    console.log(`[whatsapp] sendMessage_error status=${res.status} to=${await hashPhone(to)} body=${errBody.slice(0, 200)}`);
   }
 }
 
@@ -52,7 +54,7 @@ export async function sendReaction(to, messageId, env) {
     }
   );
   if (!res.ok) {
-    console.log(`[whatsapp] sendReaction_error status=${res.status} to=${to}`);
+    console.log(`[whatsapp] sendReaction_error status=${res.status} to=${await hashPhone(to)}`);
   }
 }
 
@@ -78,7 +80,7 @@ export async function sendImage(to, imageUrl, caption, env) {
   );
   if (!res.ok) {
     const errBody = await res.text();
-    console.log(`[whatsapp] sendImage_error status=${res.status} to=${to} body=${errBody.slice(0, 200)}`);
+    console.log(`[whatsapp] sendImage_error status=${res.status} to=${await hashPhone(to)} body=${errBody.slice(0, 200)}`);
   }
 }
 

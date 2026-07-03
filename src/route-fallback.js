@@ -31,6 +31,7 @@ export async function routeFallback(text, env) {
       ROUTER_PROMPT,
       env
     );
+    if (raw === null) return null; // API failure — caller keeps food default
     const m = raw.match(/\{[\s\S]*\}/);
     if (!m) return null;
     const parsed = JSON.parse(m[0]);

@@ -6,6 +6,8 @@
 // but non-fatal; the next getUser falls back to Supabase automatically.
 // ============================================
 
+import { hashPhone } from './utils.js';
+
 const KV_USER_PREFIX = 'user:';
 const KV_USER_TTL = 86400; // 24h safety net — not the freshness mechanism
 
@@ -16,7 +18,7 @@ async function getUserFromKV(phone, env) {
     const cached = await env.KV.get(`${KV_USER_PREFIX}${phone}`);
     if (cached) return JSON.parse(cached);
   } catch (err) {
-    console.log(`[cache] kv_read_error phone=${phone} err=${err.message}`);
+    console.log(`[cache] kv_read_error phone=${await hashPhone(phone)} err=${err.message}`);
   }
   return null;
 }
@@ -29,7 +31,7 @@ async function writeUserToKV(phone, user, env) {
       { expirationTtl: KV_USER_TTL }
     );
   } catch (err) {
-    console.log(`[cache] kv_write_error phone=${phone} err=${err.message}`);
+    console.log(`[cache] kv_write_error phone=${await hashPhone(phone)} err=${err.message}`);
     // Non-fatal — next getUser will fall back to Supabase
   }
 }
@@ -49,7 +51,7 @@ async function mergeUserKVOnly(phone, fields, env) {
       );
     }
   } catch (err) {
-    console.log(`[cache] kv_merge_error phone=${phone} err=${err.message}`);
+    console.log(`[cache] kv_merge_error phone=${await hashPhone(phone)} err=${err.message}`);
   }
 }
 
@@ -79,7 +81,7 @@ export async function fetchProfile(phone, env) {
     const { strictness, community, city, language } = data[0];
     return { exists: true, strictness, community, city, language };
   } catch (err) {
-    console.log(`[db] fetchProfile_error phone=${phone} err=${err.message}`);
+    console.log(`[db] fetchProfile_error phone=${await hashPhone(phone)} err=${err.message}`);
     return undefined;
   }
 }
@@ -114,7 +116,7 @@ export async function fetchPendingAction(phone, env) {
     console.log(`[db] fetchPendingAction status=${res.status} rows=1 val=${JSON.stringify(pending_action)?.slice(0,60)}`);
     return { exists: true, pending_action };
   } catch (err) {
-    console.log(`[cache] fetchPendingAction_error phone=${phone} err=${err.message}`);
+    console.log(`[cache] fetchPendingAction_error phone=${await hashPhone(phone)} err=${err.message}`);
     return undefined; // undefined = caller should fall back to KV value
   }
 }
@@ -123,12 +125,12 @@ export async function getUser(phone, env) {
   // KV first (~5ms on hit)
   const cached = await getUserFromKV(phone, env);
   if (cached) {
-    console.log(`[cache] hit phone=${phone}`);
+    console.log(`[cache] hit phone=${await hashPhone(phone)}`);
     return cached;
   }
 
   // Cache miss — fetch from Supabase, then cache the result
-  console.log(`[cache] miss phone=${phone}`);
+  console.log(`[cache] miss phone=${await hashPhone(phone)}`);
   const t = Date.now();
   const res = await fetch(
     `${env.SUPABASE_URL}/rest/v1/users?phone_number=eq.${encodeURIComponent(phone)}&limit=1`,
@@ -245,10 +247,10 @@ export async function deleteUser(phone, env) {
   try {
     await env.KV.delete(`${KV_USER_PREFIX}${phone}`);
   } catch (err) {
-    console.log(`[cache] kv_delete_error phone=${phone} err=${err.message}`);
+    console.log(`[cache] kv_delete_error phone=${await hashPhone(phone)} err=${err.message}`);
   }
 
-  console.log(`[db] user_deleted phone=${phone}`);
+  console.log(`[db] user_deleted phone=${await hashPhone(phone)}`);
 }
 
 export async function setFlagKV(phone, fields, env) {
@@ -262,7 +264,7 @@ export async function invalidateUserKV(phone, env) {
   try {
     await env.KV.delete(`${KV_USER_PREFIX}${phone}`);
   } catch (err) {
-    console.log(`[cache] kv_invalidate_error phone=${phone} err=${err.message}`);
+    console.log(`[cache] kv_invalidate_error phone=${await hashPhone(phone)} err=${err.message}`);
   }
 }
 
@@ -310,6 +312,6 @@ export async function updateUser(phone, fields, env) {
       }
     }
   } catch (err) {
-    console.log(`[cache] kv_update_error phone=${phone} err=${err.message}`);
+    console.log(`[cache] kv_update_error phone=${await hashPhone(phone)} err=${err.message}`);
   }
 }

@@ -18,6 +18,8 @@ import { handleRebuildFood } from './src/rebuild-food.js';
 import { commitReminder, clearReminders, activeReminders, cancelSummary, confirmText, dispatchDueReminders, listRemindersText } from './src/reminders.js';
 import { DEFAULT_DIET, getWelcomeMessage, getStrictnessDetails, getStrictnessQuestion } from './src/onboarding.js';
 import { getCalendarCached, getTodayAndUpcomingEvents } from './src/calendar.js';
+import { hashPhone } from './src/utils.js';
+import { logEvent } from './src/events.js';
 // ────────────────────────────────────────────────────────────────────────────
 // Constants
 // ────────────────────────────────────────────────────────────────────────────
@@ -35,15 +37,6 @@ const CITY_JOURNEY_NAMES = new Set(['sunset', 'restaurant', 'city_update', 'tith
 // ────────────────────────────────────────────────────────────────────────────
 // Helpers
 // ────────────────────────────────────────────────────────────────────────────
-async function hashPhone(phone) {
-  const data = new TextEncoder().encode(phone || '');
-  const buf = await crypto.subtle.digest('SHA-256', data);
-  return Array.from(new Uint8Array(buf))
-    .map(b => b.toString(16).padStart(2, '0'))
-    .join('')
-    .slice(0, 8);
-}
-
 function isBareGreeting(text) {
   const t = (text || '').trim();
   if (/^(hi|hello|hey|hola|namaste|jai jinendra)\b\s*[!.?]?$/i.test(t)) return true;
@@ -112,29 +105,6 @@ export default {
         return new Response(challenge, { status: 200 });
       }
 
-      // TEMPORARY debug trigger — seed a due reminder for `phone` and run the
-      // cron immediately. Guarded by VERIFY_TOKEN. REMOVE after testing.
-      // GET /?test_reminders=<VERIFY_TOKEN>&phone=<e164>
-      if (url.searchParams.get('test_reminders') === env.VERIFY_TOKEN) {
-        const phone = url.searchParams.get('phone');
-        if (!phone) return new Response('missing phone', { status: 400 });
-        const u = await getUser(phone, env);
-        if (!u) return new Response('no such user', { status: 404 });
-        const seed = {
-          type: 'sunset', day: 'today', fire: 'before_sunset',
-          send_at: new Date(Date.now() - 60000).toISOString(), // 1 min ago = due
-          sun_time: new Date().toISOString(),
-          display: 'TEST 8:31 PM', city: u.city || 'your city', sent: false,
-        };
-        const cur = Array.isArray(u.scheduled_reminders) ? u.scheduled_reminders : [];
-        await updateUser(phone, {
-          scheduled_reminders: [...cur, seed],
-          last_message_at: new Date().toISOString(), // ensure session is open
-        }, env);
-        await dispatchDueReminders(env);
-        return new Response('dispatched — check WhatsApp + tail', { status: 200 });
-      }
-
       return new Response('Forbidden', { status: 403 });
     }
 
@@ -181,15 +151,36 @@ export default {
 
       // Dedup: Meta retries delivery if it doesn't get a 200 within ~20s.
       // A KV read here drops the duplicate before any DB or Claude work.
-      // Write is deferred so it doesn't add latency to the critical path.
+      // Write is AWAITED (closes the fast-retry double-process window) but
+      // BEST-EFFORT: a KV write error must never abort the message — a
+      // dropped reply is strictly worse than a rare duplicate.
       const dedupKey = `seen:${messageId}`;
       if (await env.KV.get(dedupKey)) {
         console.log(`[dedup] dropping duplicate mid=${u}`);
         return new Response('OK', { status: 200 });
       }
-      ctx.waitUntil(env.KV.put(dedupKey, '1', { expirationTtl: 86400 }));
+      try {
+        await env.KV.put(dedupKey, '1', { expirationTtl: 86400 });
+      } catch (e) {
+        console.log(`[dedup] put_failed mid=${u} err=${e.message}`);
+      }
+
+      // -- Analytics: one event per handled message ---------------------------
+      // `user` is hoisted so track() can read profile fields once Phase 1 has
+      // loaded them; early-exit events before that simply carry nulls.
+      // Fire-and-forget (ctx.waitUntil inside logEvent) — never adds latency.
+      let user;
+      let isNewUser = false;
+      const track = (journey) => logEvent(env, ctx, phone, {
+        journey,
+        message_type: messageType,
+        community: user?.community ?? null,
+        strictness_set: user ? !!user.strictness : null,
+        is_new_user: isNewUser,
+      });
 
       if (!['text', 'image', 'location'].includes(messageType)) {
+        track('unsupported_media');
         await sendMessage(
           phone,
           'I can only read text messages and food label photos. Please send a text question or a photo of a label.',
@@ -212,6 +203,7 @@ export default {
       if (throttled) {
         const existing = await getUser(phone, env);
         if (!existing) {
+          track('throttled');
           await sendMessage(phone, `We're experiencing high demand right now 🙏🏾 Please try again tomorrow.`, env);
           return new Response('OK', { status: 200 });
         }
@@ -220,6 +212,7 @@ export default {
       // -- Per-user daily rate limit -----------------------------------------
       const count = parseInt(rlRaw || '0', 10);
       if (count >= 200) {
+        track('rate_limited');
         await sendMessage(phone, `You've hit today's limit 🙏🏾 Back tomorrow.`, env);
         return new Response('OK', { status: 200 });
       }
@@ -231,10 +224,12 @@ export default {
       const spend = parseFloat(spendRaw || '0');
       if (spend >= 8) {
         if (messageType === 'image') {
+          track('spend_capped');
           await sendMessage(phone, `We're at capacity for image scans today 🙏🏾 Text questions still work.`, env);
           return new Response('OK', { status: 200 });
         }
         if (spend >= 10) {
+          track('spend_capped');
           await sendMessage(phone, `We're at capacity today 🙏🏾 Please try again tomorrow.`, env);
           return new Response('OK', { status: 200 });
         }
@@ -270,8 +265,7 @@ export default {
       // ctx.waitUntil so it survives any fast-exit path added in future.
       ctx.waitUntil(sendReaction(phone, messageId, env));
 
-      let user, calendarEvents;
-      let freshPending, freshProfile;
+      let calendarEvents, freshPending, freshProfile;
       [user, calendarEvents, freshPending, freshProfile] = await Promise.all([
         getUser(phone, env),
         getCalendarCached(env),
@@ -343,6 +337,7 @@ export default {
 
       // -- New user creation + welcome ---------------------------------------
       if (!user) {
+        isNewUser = true;
         user = await createUser(phone, {
           community: DEFAULT_DIET,
           timezone: defaultTimezoneFromPhone(phone)
@@ -353,6 +348,7 @@ export default {
           isBareGreeting(text) || text.trim().toLowerCase() === 'help'
         );
         if (isJustGreeting) {
+          track('greeting');
           return new Response('OK', { status: 200 });
         }
         // createUser failed (DB error) — welcome was sent, stop here.
@@ -371,6 +367,7 @@ export default {
       const pendingDeleteRecord = readPending(user.pending_action);
       console.log(`[delete] check pending_action=${JSON.stringify(user.pending_action)?.slice(0,80)} need=${pendingDeleteRecord?.need}`);
       if (pendingDeleteRecord?.need === 'delete_confirm') {
+        track('delete_confirm');
         // Any message type cancels unless it's the exact text "YES".
         // Images and location pins arriving mid-flow are treated as a cancel —
         // they should never silently leave delete_confirm active to fire later.
@@ -386,12 +383,14 @@ export default {
 
       // -- bare "delete" — disambiguate reminders vs account deletion ----------
       if (messageType === 'text' && text.trim().toLowerCase() === 'delete') {
+        track('delete_disambig');
         await sendMessage(phone, `Did you mean to cancel your reminders, or delete your account?\n\n• Reply *cancel* to remove your reminders\n• Reply *delete me* to delete your account 🙏🏾`, env);
         return new Response('OK', { status: 200 });
       }
 
       // -- "delete me" keyword -----------------------------------------------
       if (messageType === 'text' && text.trim().toLowerCase() === 'delete me') {
+        track('delete_request');
         const rec = serializePending({ need: 'delete_confirm', intent: { journey: 'food', params: {} } });
         console.log(`[delete] setting delete_confirm rec=${rec?.slice(0,60)}`);
         await updateUser(phone, { pending_action: rec }, env);
@@ -406,6 +405,7 @@ export default {
 
       // -- "help" keyword ----------------------------------------------------
       if (messageType === 'text' && text.trim().toLowerCase() === 'help') {
+        track('help');
         await sendMessage(phone, getWelcomeMessage(), env);
         return new Response('OK', { status: 200 });
       }
@@ -415,6 +415,7 @@ export default {
       // Reads fresh from Supabase so it reliably sees a just-set reminder.
       const cancelNorm = text.trim().toLowerCase();
       if (messageType === 'text' && (cancelNorm === 'cancel' || /^cancel (my |all |all my )?reminders?$/.test(cancelNorm))) {
+        track('reminder_cancel');
         const active = await activeReminders(phone, env);
         await clearReminders(phone, user, env);
         // Also clear any pending reminder_confirm so a stray "yes" can't
@@ -432,6 +433,7 @@ export default {
 
       // -- "my reminders" keyword — list all active reminders ----------------
       if (messageType === 'text' && /^(my reminders?|reminders?|(list|show|check)( all| my| me| all my)? reminders?|(give|tell|show) me( (about|all|my|all my))? reminders?|what( are)? (all )?my reminders?|what reminders? (do i|have i|i) (have|got|set)?|(when is( my)?|do i have (any|a)?) (next )?reminders?|next reminder)\??$/i.test(text.trim())) {
+        track('reminder_list');
         const active = await activeReminders(phone, env);
         await sendMessage(phone, listRemindersText(active), env);
         return new Response('OK', { status: 200 });
@@ -444,12 +446,14 @@ export default {
       if (messageType === 'text' && text.trim().toLowerCase() === 'details') {
         const detailsPending = readPending(user.pending_action);
         if (detailsPending?.need === 'strictness') {
+          track('details');
           await sendMessage(phone, getStrictnessDetails(user.community) + '\n\n' + getStrictnessQuestion(user.community), env);
           const rec = serializePending({ need: 'strictness', intent: { journey: 'food', params: {} } });
           if (rec) await updateUser(phone, { pending_action: rec }, env);
           return new Response('OK', { status: 200 });
         }
         if (!detailsPending) {
+          track('details');
           await sendMessage(phone, getStrictnessDetails(user.community), env);
           return new Response('OK', { status: 200 });
         }
@@ -457,6 +461,7 @@ export default {
 
       // -- Bare greeting → show welcome --------------------------------------
       if (messageType === 'text' && isBareGreeting(text)) {
+        track('greeting');
         await sendMessage(phone, getWelcomeMessage(), env);
         return new Response('OK', { status: 200 });
       }
@@ -465,6 +470,7 @@ export default {
       // Routed before text dispatch. Picks up any in-flight city ask (pending)
       // and resumes it; cold pins save location as a city_update.
       if (isLocationMessage) {
+        track('location_pin');
         const lat = message.location?.latitude;
         const lng = message.location?.longitude;
         if (lat != null && lng != null) {
@@ -493,6 +499,11 @@ export default {
         }
         return new Response('OK', { status: 200 });
       }
+
+      // One event per dispatched message (text AND image — images fall through
+      // to the food catch-all below). Early exits above logged their own names;
+      // this logs the classified intent, which is what retention analysis needs.
+      track(rbIntent.journey);
 
       // -- REBUILD: classify → journey handlers ----------------------------------
       if (messageType === 'text') {
