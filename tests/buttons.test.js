@@ -182,3 +182,51 @@ describe('sendLocationRequest', () => {
     expect(fallback.text.body).toMatch(/Share Current Location/i); // manual instructions restored
   });
 });
+
+describe('formatCandidateList — ambiguous city as a tappable list', () => {
+  it('row ids are 1..N and match the typed picker tokens', async () => {
+    const { formatCandidateList } = await import('../src/resolveLocation.js');
+    const candidates = [
+      { name: 'Columbus', admin1: 'Ohio', country: 'United States' },
+      { name: 'Columbus', admin1: 'Georgia', country: 'United States' },
+      { name: 'Columbus', admin1: 'Indiana', country: 'United States' },
+    ];
+    const { body, buttonLabel, rows, fallbackText } = formatCandidateList('columbus', candidates);
+    expect(rows.map(r => r.id)).toEqual(['1', '2', '3']);
+    expect(rows[0].title).toBe('Columbus');
+    expect(rows[0].description).toBe('Ohio, United States');
+    expect(buttonLabel.length).toBeLessThanOrEqual(20);
+    expect(body).toContain('columbus');
+    // fallback keeps the classic numbered picker for old clients / send failures
+    expect(fallbackText).toContain('1 — Columbus, Ohio, United States');
+  });
+
+  it('row title/description respect WhatsApp length caps after send', async () => {
+    const { formatCandidateList } = await import('../src/resolveLocation.js');
+    const { sendList } = await import('../src/whatsapp.js');
+    const { rows } = formatCandidateList('x', [{ name: 'A'.repeat(40), admin1: 'B'.repeat(90), country: 'C' }]);
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', fetchMock);
+    await sendList('1', 'body', 'Choose your city', rows, { PHONE_NUMBER_ID: 'p', WHATSAPP_TOKEN: 't' });
+    const row = JSON.parse(fetchMock.mock.calls[0][1].body).interactive.action.sections[0].rows[0];
+    expect(row.title.length).toBeLessThanOrEqual(24);
+    expect(row.description.length).toBeLessThanOrEqual(72);
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('sendList fallback', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it('uses the provided fallbackText on send failure', async () => {
+    const { sendList } = await import('../src/whatsapp.js');
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 400, text: async () => 'bad' })
+      .mockResolvedValueOnce({ ok: true });
+    vi.stubGlobal('fetch', fetchMock);
+    await sendList('1', 'body', 'Pick', [{ id: '1', title: 'A' }],
+      { PHONE_NUMBER_ID: 'p', WHATSAPP_TOKEN: 't' }, 'CLASSIC NUMBERED MENU');
+    const fallback = JSON.parse(fetchMock.mock.calls[1][1].body);
+    expect(fallback.type).toBe('text');
+    expect(fallback.text.body).toBe('CLASSIC NUMBERED MENU');
+  });
+});

@@ -462,6 +462,13 @@ export default {
         track('reminder_list');
         const active = await activeReminders(phone, env);
         await sendMessage(phone, listRemindersText(active), env);
+        // One-tap cancel when there's something to cancel. id 'cancel' is the
+        // exact token the cancel handler above accepts, so tap === typed.
+        if (active.length) {
+          await sendButtons(phone, 'Tap to remove your reminders:', [
+            { id: 'cancel', title: 'Cancel reminders' },
+          ], env);
+        }
         return new Response('OK', { status: 200 });
       }
 

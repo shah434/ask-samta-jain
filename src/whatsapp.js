@@ -75,6 +75,51 @@ export async function sendButtons(to, bodyText, buttons, env, headerImageUrl = n
   }
 }
 
+// Send a tappable list (max 10 rows). rows: [{ id, title, description? }] —
+// id must be the exact token the typed flow accepts (a tap becomes that text
+// upstream). Title caps at 24 chars, description at 72 (API hard limits).
+// Falls back to fallbackText (the classic numbered menu) on any send failure,
+// so a stored pending is never left waiting on a menu the user can't see.
+export async function sendList(to, bodyText, buttonLabel, rows, env, fallbackText = null) {
+  const capped = rows.slice(0, 10);
+  const res = await fetch(
+    `${WA_BASE}/${env.PHONE_NUMBER_ID}/messages`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.WHATSAPP_TOKEN}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        to,
+        type: 'interactive',
+        interactive: {
+          type: 'list',
+          body: { text: bodyText },
+          action: {
+            button: buttonLabel.slice(0, 20),
+            sections: [{
+              rows: capped.map(r => ({
+                id: r.id,
+                title: r.title.slice(0, 24),
+                ...(r.description ? { description: r.description.slice(0, 72) } : {}),
+              })),
+            }],
+          },
+        },
+      })
+    }
+  );
+  if (!res.ok) {
+    const errBody = await res.text();
+    console.log(`[whatsapp] sendList_error status=${res.status} to=${await hashPhone(to)} body=${errBody.slice(0, 200)} — falling back to text`);
+    const textVersion = fallbackText
+      || `${bodyText}\n\n${capped.map(r => `${r.id} — ${r.title}${r.description ? ', ' + r.description : ''}`).join('\n')}`;
+    await sendMessage(to, textVersion, env);
+  }
+}
+
 // Native "share location" request — renders a Send Location button that opens
 // WhatsApp's location UI directly. The share arrives as a normal 'location'
 // message (already fully handled by the pin path). On failure, falls back to
