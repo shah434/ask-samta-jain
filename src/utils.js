@@ -117,6 +117,24 @@ export function stripLevelMenu(text) {
     .trim();
 }
 
+// Interactive replies (button taps / list picks) carry a payload id we chose
+// at send time. IDs are always the exact token the typed flow already accepts
+// ("1".."3", "yes", "YES"), so normalizing a tap to plain text makes every
+// pending, guard, and classifier work unchanged. Returns null when the
+// message isn't interactive or carries nothing usable.
+export function extractInteractiveText(message) {
+  if (!message) return null;
+  if (message.type === 'interactive') {
+    return message.interactive?.button_reply?.id
+        ?? message.interactive?.list_reply?.id
+        ?? null;
+  }
+  if (message.type === 'button') { // legacy template quick-reply shape
+    return message.button?.payload ?? message.button?.text ?? null;
+  }
+  return null;
+}
+
 // Attribution footer for label-scan verdicts only. A forwarded verdict loses
 // all context — this line survives the forward and carries the way back to the
 // bot. Appended at SEND time only, never stored in history, so Claude never

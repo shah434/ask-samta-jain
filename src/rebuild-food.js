@@ -3,12 +3,12 @@
 
 import { formatEventsForClaude } from './calendar.js';
 import { callClaude, CLAUDE_UNAVAILABLE } from './claude.js';
-import { sendMessage } from './whatsapp.js';
+import { sendMessage, sendButtons } from './whatsapp.js';
 import { updateUser } from './database.js';
 import { buildSystemPrompt, buildHistoryMessages, buildHistoryUpdate, stripTags, stripLevelMenu, stripLeadingFalseVerdict, verdictFooter } from './utils.js';
 import { searchProductIngredients } from './search.js';
 import { serializePending, readPending } from './pending.js';
-import { getStrictnessQuestion } from './onboarding.js';
+import { getStrictnessButtons } from './onboarding.js';
 import { labelFor, ORDINAL, LEVELS, shouldAskStrictness } from './strictness.js';
 
 const TITHI_CLAIM_PATTERNS = [
@@ -345,7 +345,8 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
 
   const setPendingThisTurn = needsStrictnessAsk;
   if (setPendingThisTurn) {
-    cleanResponse += '\n\n' + getStrictnessQuestion(user.community);
+    // The ask is now a separate BUTTONS message sent after the verdict (below)
+    // — no longer appended to cleanResponse, so history stores just the verdict.
     const fields = { strictness_ask_count: askCount + 1 };
     const rec = serializePending({ need: 'strictness', intent });
     if (rec) fields.pending_action = rec;
@@ -367,6 +368,13 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
     env.BOT_WA_LINK
   );
   await sendMessage(phone, tithiFact + cleanResponse + footer, env);
+
+  // Strictness ask as tappable buttons (ids '1'..'3' = the typed tokens, so a
+  // tap resolves through the exact same pending path as a typed digit).
+  if (setPendingThisTurn) {
+    const { body, buttons } = getStrictnessButtons(user.community);
+    await sendButtons(phone, body, buttons, env);
+  }
 
   // -- Food follow-up pending ------------------------------------------------
   // Set when Claude ended with a question OR generated a numbered menu.
