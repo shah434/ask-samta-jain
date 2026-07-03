@@ -16,7 +16,7 @@ import { routeFallback } from './src/route-fallback.js';
 import { sendMessage, sendButtons, sendList, sendReaction, sendImage, getImageAsBase64 } from './src/whatsapp.js';
 import { handleRebuildFood } from './src/rebuild-food.js';
 import { commitReminder, clearReminders, activeReminders, cancelSummary, confirmText, dispatchDueReminders, listRemindersText } from './src/reminders.js';
-import { DEFAULT_DIET, getWelcomeMessage, getStrictnessDetails, getStrictnessButtons } from './src/onboarding.js';
+import { DEFAULT_DIET, getWelcomeMessage, getStrictnessDetails, getStrictnessList } from './src/onboarding.js';
 import { getCalendarCached, getTodayAndUpcomingEvents } from './src/calendar.js';
 import { hashPhone, extractInteractiveText } from './src/utils.js';
 import { logEvent } from './src/events.js';
@@ -481,8 +481,8 @@ export default {
         if (detailsPending?.need === 'strictness') {
           track('details');
           await sendMessage(phone, getStrictnessDetails(user.community), env);
-          const strictnessBtns = getStrictnessButtons(user.community);
-          await sendButtons(phone, strictnessBtns.body, strictnessBtns.buttons, env);
+          const strictnessList = getStrictnessList(user.community);
+          await sendList(phone, strictnessList.body, strictnessList.buttonLabel, strictnessList.rows, env, strictnessList.fallbackText);
           const rec = serializePending({ need: 'strictness', intent: { journey: 'food', params: {} } });
           if (rec) await updateUser(phone, { pending_action: rec }, env);
           return new Response('OK', { status: 200 });
