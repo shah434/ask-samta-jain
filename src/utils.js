@@ -141,7 +141,7 @@ export function extractInteractiveText(message) {
 // sees it and can't start mimicking it.
 export function verdictFooter(isLabelScan, botLink) {
   if (!isLabelScan) return '';
-  return `\n\n— Forward this to friends & family 🙏🏾 Samta${botLink ? ` · ${botLink}` : ''}`;
+  return `\n\n— Forward this to friends & family${botLink ? ` · ${botLink}` : ''}`;
 }
 
 // Wraps fetch with an AbortController timeout. Throws AbortError if exceeded.

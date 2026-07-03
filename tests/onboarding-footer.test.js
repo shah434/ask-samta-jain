@@ -25,10 +25,11 @@ describe('getWelcomeMessage — single magic-moment CTA', () => {
 });
 
 describe('verdictFooter', () => {
-  it('label scan + link → forward CTA with wa.me link and Samta attribution', () => {
+  it('label scan + link → forward CTA with link, no emoji/attribution', () => {
     const f = verdictFooter(true, 'wa.me/19387770555');
     expect(f).toContain('Forward this to friends & family');
-    expect(f).toContain('Samta');
+    expect(f).not.toContain('Samta');
+    expect(f).not.toMatch(/🙏/);
     expect(f).toContain('wa.me/19387770555');
     expect(f.startsWith('\n\n')).toBe(true); // visually separate from verdict
   });
