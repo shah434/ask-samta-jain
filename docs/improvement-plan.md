@@ -337,34 +337,13 @@ model instead of in code from `strictness.js`'s threshold table.
 
 ---
 
-## PR-7 `[ ]` Prompt behavior eval suite (~$0.07/run — stop deferring it)
+## PR-7 `[dropped]` Prompt behavior eval suite
 
-**What to fix**
-Zero automated coverage on the highest-risk surface (prompt behavior). The full test
-matrix is already specced in `docs/future-considerations.md` — implement it.
-
-**How to build**
-- `scripts/eval-prompts.js` (node, not vitest — hits the real API): fixture users
-  (jain × 5 levels × unset, baps × 3), fixture calendar blocks (tithi true/false/
-  tomorrow), assertion helpers (`expectVerdict`, `expectContains`, `expectAbsent`).
-- Port the case list from future-considerations.md sections: strictness routing,
-  Jain/BAPS cross-contamination, calendar/tithi awareness, sunset verbatim-time,
-  response continuity, format rules.
-- Output: pass/fail table + total cost. Non-zero exit on failure.
-- Wire as a manual npm script (`npm run eval`) + a GitHub Action with a path filter
-  on `src/prompts.js`, `src/strictness.js`, `src/utils.js` only.
-
-**What would break / look out for**
-- Needs `ANTHROPIC_KEY` as a GitHub secret — scope a separate low-limit key.
-- Model nondeterminism: assert on structure (verdict emoji, marker presence, absence
-  of forbidden strings) not exact prose; allow 1 retry per case before failing.
-- Keep it OUT of `npm test` (CLAUDE.md: vitest is pure-logic only).
-
-**Test cases** — the suite IS the test cases; seed minimum viable set (~25):
-- potato / onion / paneer / eggs / alcohol / gelatin × {unset, strict, moderate, relaxed}.
-- BAPS: potato SAFE, mushroom SAFE, onion NOT SAFE, "tithi" never primary term.
-- TODAY_IS_TITHI:false + food question → response contains no tithi vocabulary.
-- Sunset block "8:14 PM" → reply contains "8:14", not "8:15".
+Dropped 2026-07-03 per Parth. Full spec preserved in git history (this file at
+commit 234a731) and the test matrix in `docs/future-considerations.md` if it's
+ever revived. Consequence accepted: prompt/rules changes are verified manually
+on staging; PR-6's extraction accuracy must be verified with a manual staging
+photo-set pass instead of automated evals.
 
 ---
 
@@ -452,9 +431,8 @@ PR-1 (hardening)      — independent, first
 PR-2 (events)         — independent, second; PR-5 shadow mode depends on it
 PR-3 (buttons)        — Stage A immediately after PR-1; Stage B anytime
 PR-4 (onboarding+fwd) — independent, anytime; pairs well with PR-3 Stage B
-PR-7 (evals)          — before PR-5/PR-6 land (they change model behavior)
 PR-5 (classifier)     — needs PR-2 (shadow logging); unlocks PR-8
-PR-6 (code verdicts)  — needs PR-7 (extraction evals); independent of PR-5
+PR-6 (code verdicts)  — verify extraction with a manual staging photo pass (PR-7 dropped)
 PR-8 (language)       — needs PR-5 + PR-3; elder review is the long pole
 PR-9 (voice)          — needs nothing; best after PR-5 so transcripts route well
 ```
