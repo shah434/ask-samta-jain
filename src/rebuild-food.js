@@ -3,12 +3,12 @@
 
 import { formatEventsForClaude } from './calendar.js';
 import { callClaude, CLAUDE_UNAVAILABLE } from './claude.js';
-import { sendMessage, sendList } from './whatsapp.js';
+import { sendMessage, sendButtons } from './whatsapp.js';
 import { updateUser } from './database.js';
 import { buildSystemPrompt, buildHistoryMessages, buildHistoryUpdate, stripTags, stripLevelMenu, stripLeadingFalseVerdict, verdictFooter } from './utils.js';
 import { searchProductIngredients } from './search.js';
 import { serializePending, readPending } from './pending.js';
-import { getStrictnessList } from './onboarding.js';
+import { getStrictnessButtons } from './onboarding.js';
 import { labelFor, ORDINAL, LEVELS, shouldAskStrictness } from './strictness.js';
 
 const TITHI_CLAIM_PATTERNS = [
@@ -381,11 +381,11 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   );
   await sendMessage(phone, tithiFact + cleanResponse + footer, env);
 
-  // Strictness ask as a tappable list (row ids '1'..'3' = the typed tokens,
-  // so a tap resolves through the exact same pending path as a typed digit).
+  // Strictness ask as tappable buttons (ids '1'..'3' = the typed tokens, so a
+  // tap resolves through the exact same pending path as a typed digit).
   if (setPendingThisTurn) {
-    const { body, buttonLabel, rows, fallbackText } = getStrictnessList(user.community);
-    await sendList(phone, body, buttonLabel, rows, env, fallbackText);
+    const { body, buttons } = getStrictnessButtons(user.community);
+    await sendButtons(phone, body, buttons, env);
   }
 
   // -- Food follow-up pending ------------------------------------------------

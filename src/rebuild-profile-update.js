@@ -2,10 +2,10 @@
 // No Claude call — deterministic save + confirm.
 
 import { readPending, serializePending } from './pending.js';
-import { sendMessage, sendList } from './whatsapp.js';
+import { sendMessage, sendButtons } from './whatsapp.js';
 import { updateUser } from './database.js';
 import { parseStrictnessInput, labelFor } from './strictness.js';
-import { getStrictnessList } from './onboarding.js';
+import { getStrictnessButtons } from './onboarding.js';
 
 // Claims when:
 //   a) fresh profile_update intent (explicit statement)
@@ -34,13 +34,13 @@ export async function handleProfileUpdate(phone, text, user, intent, env) {
   }
 
   // Level-less change request ("change my strictness") → show the picker
-  // list and arm the strictness pending, so the tap (or typed digit/word)
+  // buttons and arm the strictness pending, so the tap (or typed digit/word)
   // resolves through the exact same path as the reactive ask.
   if (intent.params.ask_level) {
     const rec = serializePending({ need: 'strictness', intent: { journey: 'food', params: {} } });
     if (rec) await updateUser(phone, { pending_action: rec }, env);
-    const { body, buttonLabel, rows, fallbackText } = getStrictnessList(user.community);
-    await sendList(phone, body, buttonLabel, rows, env, fallbackText);
+    const { body, buttons } = getStrictnessButtons(user.community);
+    await sendButtons(phone, body, buttons, env);
     return true;
   }
 

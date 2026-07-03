@@ -3,7 +3,7 @@
 // (fetch is stubbed — no network).
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { extractInteractiveText } from '../src/utils.js';
-import { getStrictnessList } from '../src/onboarding.js';
+import { getStrictnessButtons } from '../src/onboarding.js';
 import { sendButtons } from '../src/whatsapp.js';
 
 describe('extractInteractiveText — taps become typed tokens', () => {
@@ -38,20 +38,15 @@ describe('extractInteractiveText — taps become typed tokens', () => {
   });
 });
 
-describe('getStrictnessList — ids match the typed tokens', () => {
+describe('getStrictnessButtons — ids match the typed tokens', () => {
   for (const community of ['jain', 'baps']) {
-    it(`${community}: 3 rows, ids 1-3, titles/descriptions fit the API limits`, () => {
-      const { body, buttonLabel, rows, fallbackText } = getStrictnessList(community);
-      expect(rows).toHaveLength(3);
-      expect(rows.map(r => r.id)).toEqual(['1', '2', '3']);
-      for (const r of rows) {
-        expect(r.title.length).toBeLessThanOrEqual(24);        // list row title limit
-        expect(r.description.length).toBeLessThanOrEqual(72);  // list row description limit
-      }
-      expect(buttonLabel.length).toBeLessThanOrEqual(20);      // list button limit
+    it(`${community}: 3 buttons, ids 1-3, titles fit the 20-char limit`, () => {
+      const { body, buttons } = getStrictnessButtons(community);
+      expect(buttons).toHaveLength(3);
+      expect(buttons.map(b => b.id)).toEqual(['1', '2', '3']);
+      for (const b of buttons) expect(b.title.length).toBeLessThanOrEqual(20);
       expect(body).toMatch(/details/i);        // typed escape hatch still advertised
       expect(body.length).toBeLessThanOrEqual(1024); // WhatsApp body limit
-      expect(fallbackText).toMatch(/1 — /);    // classic numbered question on send failure
     });
   }
 });
