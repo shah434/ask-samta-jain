@@ -58,48 +58,55 @@ export async function resolveLocation(cityRaw) {
   if (NON_CITIES.includes(raw.toLowerCase())) return { status: 'missing' };
 
   try {
-    // --- US ZIP code: resolve via Nominatim postal search + Open-Meteo TZ ---
+    // --- US ZIP code: try Nominatim postal search first (ZIP-centroid
+    // precision, better for restaurant proximity). But NEVER fail the turn on
+    // it — Nominatim intermittently throttles Cloudflare Workers' shared
+    // egress IPs, which used to surface as a dead-end "couldn't look that up".
+    // On ANY failure (timeout, block, no result), fall through to the generic
+    // Open-Meteo search below, which also resolves ZIPs (city-centroid, and
+    // includes the timezone in one call).
     if (/^\d{5}$/.test(raw)) {
-      const [nomRes, _] = await Promise.all([
-        fetchWithTimeout(
+      try {
+        const nomRes = await fetchWithTimeout(
           `https://nominatim.openstreetmap.org/search?format=json&postalcode=${raw}&countrycodes=us&limit=1&addressdetails=1`,
           { headers: { 'User-Agent': 'SamtaAgent/1.0' } },
           4000
-        ),
-        Promise.resolve(),
-      ]);
-      const nomData = nomRes.ok ? await nomRes.json() : [];
-      if (Array.isArray(nomData) && nomData.length > 0) {
-        const r = nomData[0];
-        const lat = parseFloat(r.lat);
-        const lon = parseFloat(r.lon);
-        const addr = r.address || {};
-        const name = addr.city ?? addr.town ?? addr.village ?? addr.county ?? null;
-        if (name) {
-          const tzRes = await fetchWithTimeout(
-            `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&timezone=auto&forecast_days=0`,
-            {},
-            3000
-          );
-          const tzData = tzRes.ok ? await tzRes.json() : {};
-          const timezone = tzData?.timezone;
-          if (timezone) {
-            return {
-              status: 'resolved',
-              place: {
-                name,
-                admin1: addr.state ?? null,
-                country: addr.country ?? null,
-                latitude: lat,
-                longitude: lon,
-                timezone,
-              },
-            };
+        );
+        const nomData = nomRes.ok ? await nomRes.json() : [];
+        if (Array.isArray(nomData) && nomData.length > 0) {
+          const r = nomData[0];
+          const lat = parseFloat(r.lat);
+          const lon = parseFloat(r.lon);
+          const addr = r.address || {};
+          const name = addr.city ?? addr.town ?? addr.village ?? addr.county ?? null;
+          if (name) {
+            const tzRes = await fetchWithTimeout(
+              `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&timezone=auto&forecast_days=0`,
+              {},
+              3000
+            );
+            const tzData = tzRes.ok ? await tzRes.json() : {};
+            const timezone = tzData?.timezone;
+            if (timezone) {
+              return {
+                status: 'resolved',
+                place: {
+                  name,
+                  admin1: addr.state ?? null,
+                  country: addr.country ?? null,
+                  latitude: lat,
+                  longitude: lon,
+                  timezone,
+                },
+              };
+            }
           }
         }
+      } catch (err) {
+        console.log(`[resolver] zip_nominatim_failed zip=${raw} err=${err.message} — falling through to open-meteo`);
       }
-      // ZIP not found or timezone lookup failed — ask for city name
-      return { status: 'missing' };
+      // Nominatim unavailable or no usable result — fall through: the generic
+      // Open-Meteo search below matches ZIPs against its postcode lists.
     }
 
     // Extract a trailing state qualifier BEFORE stripping it, so we can use

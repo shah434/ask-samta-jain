@@ -33,21 +33,17 @@ export function getStrictnessDetails(community) {
 
 *Flexible* — Basic vegetarian rules. Onion and garlic are permitted. Only meat, fish, eggs, seafood, and alcohol are avoided.`;
   }
-  return `Here's what each level means (each step down adds back more foods):
+  return `Here's what each level means:
 
-*${LABELS.very_strict}* — Monk-level. Nothing animal, no roots, no onion/garlic, no dairy, no leafy greens, no mushrooms or fermented foods. The most restrictive.
+*${LABELS.strict}* — No onion, garlic, or potato. Dairy, leafy greens, and most veg are fine. No mushrooms or honey.
 
-*${LABELS.strict}* — Like Very Strict, but leafy vegetables (spinach, methi, coriander) are allowed.
+*${LABELS.moderate}* — No onion, garlic, or potato — other roots (carrot, beetroot etc.), ginger & fermented foods are fine. Still no mushrooms or honey.
 
-*${LABELS.moderate}* — Adds back dairy, onion & garlic, root vegetables (including potato), brinjal/figs, multi-seeded fruits, yeast/fermented foods, and ginger/turmeric powder. Still no mushroom, honey, alcohol, or eggs.
-
-*${LABELS.flex}* — Standard vegetarian, no eggs. Adds back mushrooms, honey, alcohol, and fresh ginger/turmeric.
-
-*${LABELS.relaxed}* — Vegetarian including eggs. Only meat, fish, and animal-derived products (gelatin) are avoided.`;
+*${LABELS.flex}* — Full Jain veg — onion, garlic & potato ok; no meat, fish, eggs, or animal-derived.`;
 }
 
 export function getStrictnessQuestion(community) {
-  // BAPS keeps its legacy 3-level scale — the 5-level model is Jain-only.
+  // BAPS keeps its own 3-level scale.
   if (community === 'baps') {
     return `So I can tailor future answers — which fits you?
 1 — Strict (no onion/garlic in any form)
@@ -57,18 +53,16 @@ export function getStrictnessQuestion(community) {
 Type *details* to see what's allowed at each level before choosing.`;
   }
   const blurbs = {
-    very_strict: 'monk-level, no exceptions',
-    strict:      'no animal, no roots, leafy greens ok',
-    moderate:    'dairy, onion/garlic, roots & potato ok; no mushroom/honey',
-    flex:        'standard vegetarian, no eggs',
-    relaxed:     'vegetarian including eggs',
+    strict:   'no onion, garlic, or potato — dairy and most veg ok',
+    moderate: 'no onion, garlic, or potato — other roots, ginger & fermented foods are fine',
+    flex:     'full veg — onion, garlic & potato ok; no meat, fish, eggs, or animal-derived',
   };
   const lines = LEVELS
     .map((k) => `${ORDINAL[k]} — ${LABELS[k]} (${blurbs[k]})`)
     .join('\n');
-  return `So I can tailor future answers — which fits you?
+  return `What dietary restriction do you usually follow?
 ${lines}
 
-Type *details* to see what's allowed at each level before choosing.`;
+Type *details* to see what's included at each level before choosing.`;
 }
 

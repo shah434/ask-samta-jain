@@ -187,3 +187,84 @@ describe('formatCandidatePicker', () => {
     expect(out).toContain('1 — Foo, Narnia');
   });
 });
+
+// ── ZIP CODES: Nominatim primary, Open-Meteo fall-through ───────────────────
+// The prod bug (2026-07-03): Nominatim throttles Cloudflare egress IPs, and a
+// failure used to dead-end as "couldn't look that up". Now any Nominatim
+// failure falls through to the generic Open-Meteo search, which matches ZIPs
+// against its postcode lists.
+describe('resolveLocation — US ZIP codes', () => {
+
+  // URL-routing fetch mock: nominatim | open-meteo forecast (tz) | geocoder.
+  function mockZipFetch({ nominatim, forecast, geocoder }) {
+    global.fetch = vi.fn().mockImplementation((url) => {
+      const u = String(url);
+      if (u.includes('nominatim')) return nominatim();
+      if (u.includes('api.open-meteo.com/v1/forecast')) return forecast();
+      return geocoder();
+    });
+  }
+
+  const brooklynGeo = {
+    ok: true,
+    json: async () => ({ results: [{
+      name: 'Brooklyn', admin1: 'New York', country: 'United States',
+      latitude: 40.65, longitude: -73.95, timezone: 'America/New_York',
+    }] }),
+  };
+
+  it('Nominatim rejects → falls through to Open-Meteo → resolved (the prod bug)', async () => {
+    mockZipFetch({
+      nominatim: () => Promise.reject(new Error('blocked by nominatim')),
+      forecast:  () => Promise.reject(new Error('should not be called')),
+      geocoder:  () => Promise.resolve(brooklynGeo),
+    });
+    const r = await resolveLocation('11217');
+    expect(r.status).toBe('resolved');
+    expect(r.place.name).toBe('Brooklyn');
+    expect(r.place.timezone).toBe('America/New_York');
+  });
+
+  it('Nominatim returns no rows → falls through to Open-Meteo → resolved', async () => {
+    mockZipFetch({
+      nominatim: () => Promise.resolve({ ok: true, json: async () => [] }),
+      forecast:  () => Promise.reject(new Error('should not be called')),
+      geocoder:  () => Promise.resolve(brooklynGeo),
+    });
+    const r = await resolveLocation('11217');
+    expect(r.status).toBe('resolved');
+    expect(r.place.name).toBe('Brooklyn');
+  });
+
+  it('Nominatim succeeds → resolved with ZIP-centroid coords, no fall-through', async () => {
+    mockZipFetch({
+      nominatim: () => Promise.resolve({ ok: true, json: async () => [{
+        lat: '40.6823', lon: '-73.9790',
+        address: { city: 'New York', state: 'New York', country: 'United States' },
+      }] }),
+      forecast:  () => Promise.resolve({ ok: true, json: async () => ({ timezone: 'America/New_York' }) }),
+      geocoder:  () => Promise.reject(new Error('should not be called')),
+    });
+    const r = await resolveLocation('11217');
+    expect(r.status).toBe('resolved');
+    expect(r.place.name).toBe('New York');
+    expect(r.place.latitude).toBeCloseTo(40.6823);
+    expect(r.place.timezone).toBe('America/New_York');
+  });
+
+  it('both services empty → missing (asks for a city name, not an error loop)', async () => {
+    mockZipFetch({
+      nominatim: () => Promise.resolve({ ok: true, json: async () => [] }),
+      forecast:  () => Promise.reject(new Error('should not be called')),
+      geocoder:  () => Promise.resolve({ ok: true, json: async () => ({ results: [] }) }),
+    });
+    const r = await resolveLocation('99999');
+    expect(r.status).toBe('missing');
+  });
+
+  it('both services down → error (retry message)', async () => {
+    global.fetch = vi.fn().mockRejectedValue(new Error('everything down'));
+    const r = await resolveLocation('11217');
+    expect(r.status).toBe('error');
+  });
+});

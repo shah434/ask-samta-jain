@@ -57,28 +57,33 @@ describe('RULES_JAIN — always-banned E-numbers', () => {
   });
 });
 
-describe('RULES_JAIN — onion and garlic strictness (5-level)', () => {
-  it('marks onion/garlic as not permitted at the strict levels', () => {
-    expect(RULES_JAIN).toMatch(/Onion & garlic[^\n]*not permitted at Strict/i);
+describe('RULES_JAIN — onion and garlic strictness (3-level)', () => {
+  it('contains onion & garlic as an ingredient', () => {
+    expect(RULES_JAIN).toContain('Onion & garlic');
   });
 
-  it('marks onion/garlic as allowed from Moderate', () => {
-    expect(RULES_JAIN).toMatch(/Onion & garlic[^\n]*allowed at Moderate/i);
+  it('marks onion/garlic as permitted only at Flexible (not Moderate)', () => {
+    expect(RULES_JAIN).toMatch(/PERMITTED ONLY AT Flexible/i);
+    expect(RULES_JAIN).toMatch(/NOT PERMITTED at Moderate and Strict/i);
   });
 });
 
-describe('RULES_JAIN — root vegetables (5-level)', () => {
-  it('lists potato allowed at Moderate and looser', () => {
+describe('RULES_JAIN — root vegetables (3-level)', () => {
+  it('lists potato as an ingredient', () => {
     expect(RULES_JAIN.toLowerCase()).toContain('potato');
-    expect(RULES_JAIN).toMatch(/Potato[^\n]*allowed at Moderate/i);
   });
 
-  it('marks other root veg as not permitted at the strict levels', () => {
-    expect(RULES_JAIN).toMatch(/root vegetables[^\n]*not permitted at Strict/i);
+  it('marks potato as permitted only at Flexible', () => {
+    // Potato is in the "PERMITTED ONLY AT Flexible" block
+    expect(RULES_JAIN).toMatch(/Potato.*Flexible/is);
   });
 
-  it('marks other root veg as allowed from Moderate', () => {
-    expect(RULES_JAIN).toMatch(/root vegetables[^\n]*allowed at Moderate/i);
+  it('marks other root veg as not permitted at Strict [1]', () => {
+    expect(RULES_JAIN).toMatch(/NOT PERMITTED at Strict \[1\]/i);
+  });
+
+  it('marks other root veg as permitted from Moderate [2]', () => {
+    expect(RULES_JAIN).toMatch(/PERMITTED FROM Moderate \[2\]/i);
   });
 });
 

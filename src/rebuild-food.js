@@ -373,7 +373,7 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   // Numbered menus (e.g. "1 — X\n2 — Y") need the same pending so the user's
   // "2" reply falls through to Claude (which sees the menu in history) instead
   // of hitting the orphaned-bare-number trap.
-  const hasNumberedMenu = /^[1-9]\s*[—–-]/m.test(cleanResponse);
+  const hasNumberedMenu = /^[1-9][\s.—–-]/m.test(cleanResponse);
   if (!setPendingThisTurn && (cleanResponse.trimEnd().endsWith('?') || hasNumberedMenu)) {
     const rec = serializePending({ need: 'food_followup', intent });
     if (rec) await updateUser(phone, { pending_action: rec }, env);
