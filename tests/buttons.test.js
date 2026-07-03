@@ -96,3 +96,35 @@ describe('sendButtons', () => {
     expect(fallback.text.body).toContain('2 — Moderate');
   });
 });
+
+describe('classify — level-less strictness change shows the picker', () => {
+  it('"change my strictness" → profile_update with ask_level', async () => {
+    const { classify } = await import('../src/classify.js');
+    const intent = classify('change my strictness');
+    expect(intent.journey).toBe('profile_update');
+    expect(intent.params.ask_level).toBe(true);
+  });
+
+  it('"update my level" and "reset my diet level" → ask_level', async () => {
+    const { classify } = await import('../src/classify.js');
+    for (const msg of ['update my level', 'reset my diet level', 'edit my dietary restrictions']) {
+      const intent = classify(msg);
+      expect(intent.journey).toBe('profile_update');
+      expect(intent.params.ask_level).toBe(true);
+    }
+  });
+
+  it('"change my strictness to strict" still extracts the level directly (no picker)', async () => {
+    const { classify } = await import('../src/classify.js');
+    const intent = classify('change my strictness to strict');
+    expect(intent.journey).toBe('profile_update');
+    expect(intent.params.strictness_level).toBe('strict');
+    expect(intent.params.ask_level).toBeUndefined();
+  });
+
+  it('unrelated "change" sentences do not trigger the picker', async () => {
+    const { classify } = await import('../src/classify.js');
+    expect(classify('can i change ghee for oil?').params.ask_level).toBeUndefined();
+    expect(classify('change my city to Boston').journey).toBe('city_update');
+  });
+});

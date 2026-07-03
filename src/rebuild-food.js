@@ -290,9 +290,11 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   }
 
   // Strip self-correction blocks: Claude writes "Wait — [reason]\n\n[full corrected response]".
-  // Keep only the corrected version after the "Wait" paragraph. \b + \s* covers
-  // "Wait—", "Wait — " (spaced dash, seen live 2026-07-03), "Wait," etc.
-  const waitMatch = cleanResponse.match(/\n\s*Wait\b[^\n]*\n+((?:✋|✅|⚠️)[\s\S]+)/i);
+  // Keep only the corrected version after the "Wait" paragraph. Punctuation
+  // right after "Wait" is REQUIRED ("Wait —", "Wait,", "Wait:") so legit
+  // fasting text like "Wait until sunset..." or "Wait 48 minutes after
+  // sunrise..." can never trigger the stripper and chop a real verdict.
+  const waitMatch = cleanResponse.match(/\n\s*Wait\s*[—–\-,.:][^\n]*\n+((?:✋|✅|⚠️)[\s\S]+)/i);
   if (waitMatch) {
     cleanResponse = waitMatch[1].trim();
     console.log('[response] stripped self-correction block');

@@ -266,6 +266,17 @@ export function classify(message, hasImage = false) {
       intent.prompt_blocks = [];
       return intent;
     }
+    // Level-less change request ("change my strictness", "update my level").
+    // No level word present (that case matched RE_STRICTNESS_UPDATE above) →
+    // ask_level makes the handler show the strictness picker buttons instead
+    // of leaving it to Claude's scripted "just send Strict/Moderate/Flexible".
+    const RE_STRICTNESS_MENU = /\b(?:change|update|set|reset|switch|edit)\s+(?:my\s+)?(?:strictness|diet(?:ary)?\s+(?:level|restriction)s?|level)\b/i;
+    if (RE_STRICTNESS_MENU.test(lower)) {
+      intent.journey = 'profile_update';
+      intent.params.ask_level = true;
+      intent.prompt_blocks = [];
+      return intent;
+    }
   }
 
   // 6. SUNSET / SUNRISE — strong, unambiguous signal.
