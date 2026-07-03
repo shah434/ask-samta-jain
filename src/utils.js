@@ -188,7 +188,9 @@ HISTORY WARNING: Conversation history may reference tithis from previous days. T
   const search = searchSnippets ? `\n${searchSnippets}` : '';
 
   const strictnessReminder = !user.strictness
-    ? `\nSTRICTNESS OVERRIDE: This user has NO strictness set. Do NOT assume a level. For any strictness-sensitive verdict (food or label scan), give the single threshold answer ("safe at <Level> and more relaxed; not permitted at stricter levels") instead of one flat verdict, and end the message with the hidden marker MULTILEVEL:true on its own line. If every ingredient is safe at all five levels, or something is never permitted at any level, give one clean verdict and do NOT emit the marker.
+    ? `\nHISTORY LEVELS ARE STALE: conversation history may mention a level ("your Moderate level") from before this user's profile changed. The profile line above is the ONLY source of truth — never repeat a level from history and never write "your <Level> level" when Strictness is "not set".
+NEVER ask the user for their level in prose ("let me know which fits you") — give the threshold verdict with the MULTILEVEL marker and the system will ask for you.
+STRICTNESS OVERRIDE: This user has NO strictness set. Do NOT assume a level. For any strictness-sensitive verdict (food or label scan), give the single threshold answer ("safe at <Level> and more relaxed; not permitted at stricter levels") instead of one flat verdict, and end the message with the hidden marker MULTILEVEL:true on its own line. If every ingredient is safe at all five levels, or something is never permitted at any level, give one clean verdict and do NOT emit the marker.
 CRITICAL: Do NOT write any numbered level menu, "Which level fits you best?", or list of strictness options. The system appends that automatically after your response. Any such list you write will be deleted before sending and wastes tokens.`
     : '';
 

@@ -290,8 +290,9 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   }
 
   // Strip self-correction blocks: Claude writes "Wait — [reason]\n\n[full corrected response]".
-  // Keep only the corrected version after the "Wait" paragraph.
-  const waitMatch = cleanResponse.match(/\nWait[—–\-][^\n]*\n\n((?:✋|✅|⚠️)[\s\S]+)/i);
+  // Keep only the corrected version after the "Wait" paragraph. \b + \s* covers
+  // "Wait—", "Wait — " (spaced dash, seen live 2026-07-03), "Wait," etc.
+  const waitMatch = cleanResponse.match(/\n\s*Wait\b[^\n]*\n+((?:✋|✅|⚠️)[\s\S]+)/i);
   if (waitMatch) {
     cleanResponse = waitMatch[1].trim();
     console.log('[response] stripped self-correction block');
@@ -333,10 +334,19 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   // fails at every level, so the level is irrelevant.
   const responseIsAlwaysBanned = /^✋\s*NOT SAFE/i.test(cleanResponse.trimStart());
 
+  // Backstop: an UNSET user getting "your <Level> level" means Claude pulled a
+  // stale level out of conversation history (profile says not set). Treat it
+  // as level-dependent so the buttons ask still goes out and the user can set
+  // a real level — even when the hallucinated verdict opens with NOT SAFE
+  // (that NOT SAFE came from the phantom level, not an always-banned food).
+  const claimsLevelWhileUnset = !user.strictness &&
+    /\byour (?:strict|moderate|flex\w*|strictness)\s*level\b/i.test(cleanResponse);
+  if (claimsLevelWhileUnset) console.log('[verdict] unset_user_level_claim — history contamination, forcing strictness ask');
+
   const askCount = user.strictness_ask_count || 0;
   const needsStrictnessAsk = shouldAskStrictness({
     strictnessSet: !!user.strictness,
-    multiLevelVerdict: multiLevelVerdict && !responseIsAlwaysBanned,
+    multiLevelVerdict: (multiLevelVerdict && !responseIsAlwaysBanned) || claimsLevelWhileUnset,
     askCount,
     alreadyAsked: readPending(user.pending_action)?.need === 'strictness',
     isFasting: intent.prompt_blocks.includes('fasting'),

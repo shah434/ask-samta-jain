@@ -85,7 +85,9 @@ export function getStrictnessButtons(community) {
   const body = `${intro}
 
 *${LABELS.strict}* — ${blurbs.strict}
+
 *${LABELS.moderate}* — ${blurbs.moderate}
+
 *${LABELS.flex}* — ${blurbs.flex}
 
 Tap one below — or type *details* for the full breakdown.`;
