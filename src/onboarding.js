@@ -80,7 +80,7 @@ Type *details* to see what's included at each level before choosing.`;
 const JAIN_ROW_BLURBS = {
   strict:   JAIN_BLURBS.strict,
   moderate: 'no onion/garlic/potato — other roots, ginger & fermented ok',
-  flex:     'no meat, fish, or animal-derived',
+  flex:     'onion, garlic & potato ok; no meat, fish, eggs, or animal-derived',
 };
 
 // List form of the strictness question (same style as the fasting menu: one
