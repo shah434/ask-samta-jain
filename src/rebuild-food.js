@@ -9,7 +9,7 @@ import { buildSystemPrompt, buildHistoryMessages, buildHistoryUpdate, stripTags,
 import { searchProductIngredients } from './search.js';
 import { serializePending } from './pending.js';
 import { getDietNudgeListPicker } from './onboarding.js';
-import { labelFor, ORDINAL, LEVELS, shouldAskStrictness } from './strictness.js';
+import { labelFor, ORDINAL, LEVELS, shouldAskStrictness, gatedViolationInLine } from './strictness.js';
 
 const TITHI_CLAIM_PATTERNS = [
   /\btoday\s+is\s+(a\s+)?(?:beej|bij|chaturdashi|chaumasi|paryushan(?:a)?|ekadashi|atthai|attham|chhath|punam|ashtami|nom|amavasya|purnima|fast day|tithi)\b/i,
@@ -267,6 +267,35 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
     cleanResponse = cleanResponse.replace(
       /^✓([^\n]*\bnot permitted at\b[^\n]*)$/gm, '✗$1'
     );
+
+    // Gated-ingredient backstop: a Flexible-only food (or its starch/flour/
+    // powder derivative) marked ✓/allowed for a user BELOW Flexible means
+    // Claude dropped the DERIVATIVES RULE — e.g. "✓ Potato starch — permitted
+    // at Moderate" for a Moderate user (potato starch = potato = Flexible only).
+    // The guards below miss it (the ✓ line is self-consistently wrong: a
+    // POSITIVE "permitted at <their level>" claim, no ✗, no "not permitted").
+    // Assert the threshold from the table: flip the offending line to ✗ with
+    // the real status. The Case 2 check right after then downgrades the header.
+    const userOrd = ORDINAL[lvl];
+    let gatedViolation = false;
+    if (userOrd < 3) {
+      cleanResponse = cleanResponse.split('\n').map(line => {
+        const food = gatedViolationInLine(line, userOrd);
+        if (!food) return line;
+        gatedViolation = true;
+        return line
+          .replace(/^✓/, '✗')
+          .replace(/\s+[—–-]\s+.*$/, ` — ${food}, not permitted at ${labelFor(lvl)}`);
+      }).join('\n');
+      if (gatedViolation) {
+        console.log(`[verdict] gated_ingredient flip strictness=${lvl}`);
+        // Drop a trailing all-clear/"Enjoy" line — it contradicts the ✗ we
+        // just wrote and the NOT SAFE header Case 2 is about to set.
+        cleanResponse = cleanResponse
+          .replace(/\n[^\n]*\b(?:enjoy|all (?:good|clear|dairy)[^\n]*|safe (?:at|for) (?:you|your)[^\n]*)\b[^\n]*$/i, '')
+          .trim();
+      }
+    }
 
     // Case 2: Claude pre-decided ✅ SAFE but correctly flagged an ingredient below.
     const hasSafeVerdict = /^✅\s*SAFE/i.test(cleanResponse.trimStart());
