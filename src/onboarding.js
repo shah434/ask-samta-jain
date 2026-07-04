@@ -95,14 +95,24 @@ Tap one below.`;
   return { body, buttons };
 }
 
-// List-row form of the strictness levels, for the inline "specify your diet"
-// nudge attached to a MULTILEVEL verdict (rebuild-food.js). IDs are '1'..'3' —
-// the exact tokens the typed pending flow already parses, so tapping a row
-// resolves identically to a typed digit. Descriptions share JAIN_BLURBS/
-// BAPS_BLURBS with the buttons above so wording never drifts, but are capped
-// at WhatsApp's 72-char list-row description limit.
-export function getStrictnessRows(community) {
+// Button form of the reactive "specify your diet" nudge sent after a
+// MULTILEVEL verdict (rebuild-food.js). Uses sendButtons — NOT sendList —
+// deliberately: WhatsApp echoes a tapped list row's title AND description
+// back into the chat as "what the user sent", which read like a wall of
+// text for a single tap. A reply button only echoes its (short) title, so
+// the blurbs go in the body instead, seen before tapping but not echoed
+// after. IDs are '1'..'3' — the exact tokens the typed pending flow already
+// parses, so a tap and a typed digit take the identical code path.
+export function getDietNudgeButtons(community) {
   const blurbs = community === 'baps' ? BAPS_BLURBS : JAIN_BLURBS;
-  return LEVELS.map(k => ({ id: String(ORDINAL[k]), title: LABELS[k], description: blurbs[k] }));
+  const body = `Specify your diet, so we can customize further.
+
+*${LABELS.strict}* — ${blurbs.strict}
+
+*${LABELS.moderate}* — ${blurbs.moderate}
+
+*${LABELS.flex}* — ${blurbs.flex}`;
+  const buttons = LEVELS.map(k => ({ id: String(ORDINAL[k]), title: LABELS[k] }));
+  return { body, buttons };
 }
 
