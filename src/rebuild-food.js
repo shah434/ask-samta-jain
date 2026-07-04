@@ -206,11 +206,7 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   // present. Claude sometimes picks UNCERTAIN when an uncertain ingredient
   // (natural flavors) co-exists with an always-banned one (gelatin), letting the
   // uncertain item "win" the header. Always-banned beats uncertain — upgrade.
-  if (/^⚠️\s*UNCERTAIN/i.test(cleanResponse.trimStart()) && /^✗/m.test(cleanResponse)) {
-    cleanResponse = cleanResponse.replace(/^⚠️\s*UNCERTAIN/, '✋ NOT SAFE');
-    console.log('[verdict] upgraded UNCERTAIN→NOT SAFE: always-banned ✗ ingredient present');
-  }
-
+  //
   // Gap 1: ✅ SAFE header + ✗ ingredient line (unset user) → must be NOT SAFE.
   // The hasSafeVerdict block below covers set users; unset users were unguarded.
   // ✗ at line-start is exclusively a label-scan ingredient marker — no false-positive risk.
@@ -218,13 +214,29 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   // Gap 2: ✅ SAFE header + ⚠️ ingredient line (unset user) → must be UNCERTAIN.
   // ⚠️ appears in general responses too (warnings, notes), so this guard requires the
   // *Ingredients:* header to confirm we're actually in a label scan format.
-  if (!user.strictness && /^✅\s*SAFE/i.test(cleanResponse.trimStart())) {
-    if (/^✗/m.test(cleanResponse)) {
-      cleanResponse = cleanResponse.replace(/^✅\s*SAFE/, '✋ NOT SAFE');
-      console.log('[verdict] upgraded SAFE→NOT SAFE (unset): ✗ ingredient present');
-    } else if (/^\*Ingredients:\*\s*$/m.test(cleanResponse) && /^⚠️/m.test(cleanResponse)) {
-      cleanResponse = cleanResponse.replace(/^✅\s*SAFE/, '⚠️ UNCERTAIN');
-      console.log('[verdict] upgraded SAFE→UNCERTAIN (unset): ⚠️ ingredient in label scan');
+  //
+  // NONE of these apply when multiLevelVerdict is true: that means Claude already
+  // gave the merged threshold line ("✅ SAFE if you're on a Flexible diet — ⚠️
+  // uncertain on a Strict or Moderate diet..."), which correctly encodes SAFE at
+  // the loosest level and uncertain/not-permitted at stricter ones in one line.
+  // Blindly swapping "✅ SAFE" for "⚠️ UNCERTAIN" there mangled a CORRECT response
+  // into "⚠️ UNCERTAIN if you're on a Flexible diet — ⚠️ uncertain on a Strict or
+  // Moderate diet..." — these guards predate the merged-line format and were only
+  // ever meant for the standalone all-or-nothing badges (case a/c, no marker).
+  if (!multiLevelVerdict) {
+    if (/^⚠️\s*UNCERTAIN/i.test(cleanResponse.trimStart()) && /^✗/m.test(cleanResponse)) {
+      cleanResponse = cleanResponse.replace(/^⚠️\s*UNCERTAIN/, '✋ NOT SAFE');
+      console.log('[verdict] upgraded UNCERTAIN→NOT SAFE: always-banned ✗ ingredient present');
+    }
+
+    if (!user.strictness && /^✅\s*SAFE/i.test(cleanResponse.trimStart())) {
+      if (/^✗/m.test(cleanResponse)) {
+        cleanResponse = cleanResponse.replace(/^✅\s*SAFE/, '✋ NOT SAFE');
+        console.log('[verdict] upgraded SAFE→NOT SAFE (unset): ✗ ingredient present');
+      } else if (/^\*Ingredients:\*\s*$/m.test(cleanResponse) && /^⚠️/m.test(cleanResponse)) {
+        cleanResponse = cleanResponse.replace(/^✅\s*SAFE/, '⚠️ UNCERTAIN');
+        console.log('[verdict] upgraded SAFE→UNCERTAIN (unset): ⚠️ ingredient in label scan');
+      }
     }
   }
 
