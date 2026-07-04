@@ -350,13 +350,16 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   // every level, so the level is irrelevant.
   const responseIsAlwaysBanned = /^✋\s*NOT SAFE/i.test(cleanResponse.trimStart());
 
-  // Backstop: an UNSET user getting "your <Level> level" means Claude pulled a
-  // stale level out of conversation history (profile says not set). Treat it
-  // as level-dependent so the nudge still goes out and the user can set a
-  // real level — even when the hallucinated verdict opens with NOT SAFE
-  // (that NOT SAFE came from the phantom level, not an always-banned food).
+  // Backstop: an UNSET user getting "your <Level> level" (a stale level pulled
+  // from conversation history) OR bare "your level" (e.g. "your level isn't
+  // set yet" — Claude misapplying the STRICTNESS TRAP template, meant for
+  // strictness-SET users, to an unset one) both mean the response didn't
+  // follow the unset-user threshold-line format. Treat it as level-dependent
+  // so the nudge still goes out and the user can set a real level — even when
+  // the malformed verdict opens with NOT SAFE (that came from the bad
+  // template, not an always-banned food).
   const claimsLevelWhileUnset = !user.strictness &&
-    /\byour (?:strict|moderate|flex\w*|strictness)\s*level\b/i.test(cleanResponse);
+    /\byour\s+(?:strict|moderate|flex\w*|strictness)?\s*level\b/i.test(cleanResponse);
   if (claimsLevelWhileUnset) console.log('[verdict] unset_user_level_claim — history contamination, forcing strictness ask');
 
   const needsStrictnessAsk = shouldAskStrictness({

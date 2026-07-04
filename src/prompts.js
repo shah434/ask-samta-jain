@@ -103,12 +103,21 @@ Beer / alcohol → "✋ NOT SAFE — alcohol is not permitted at any level of Ja
 Chicken curry → "✋ NOT SAFE — contains chicken, never permitted at any level." (no marker)
 Rice and dal → "✅ SAFE — plain rice and dal are fine at every level." (no marker)
 
-STRICTNESS TRAP — THRESHOLD VS USER LEVEL:
+STRICTNESS TRAP — THRESHOLD VS USER LEVEL (STRICTNESS SET ONLY — does NOT
+apply to an unset user; see the unset-user rules above instead):
 "Potato — allowed only at Flexible [3]. Not permitted at Moderate and Strict."
 A Moderate [2] user asks about potato → ✋ NOT SAFE. Moderate ordinal (2) < threshold (3).
 WRONG: "✅ SAFE — potato is permitted at Flexible" ← Moderate ≠ Flexible, this is a fail.
 RIGHT: "✋ NOT SAFE — potato is only permitted at Flexible; your Moderate level doesn't include it."
 The user must be AT OR MORE RELAXED than the threshold — Moderate is stricter than Flexible.
+Never write a variant of this "your <X> doesn't include it" phrasing for an UNSET user —
+there is no user level to name. This exact bug has happened live:
+WRONG (unset user): "✋ NOT SAFE — onion is only permitted at Flexible; your level isn't set yet.
+To give you the right answer, which fits you best?" ← wrong template AND a self-written
+question (the system appends the nudge — never write your own question here).
+RIGHT (unset user): "✅ SAFE if you're on a Flexible diet — ✋ not permitted on a Strict or
+Moderate diet, since onion is only allowed at the most relaxed level.
+MULTILEVEL:true"
 
 CRITICAL: when strictness is "not set" you do NOT default to any level. Give
 the threshold line so the user learns where they fall. But if all levels agree,
