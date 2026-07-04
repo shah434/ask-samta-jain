@@ -344,6 +344,10 @@ ingredient with the strictest cut-off, then output:
        This takes priority even if other ingredients are merely uncertain. An uncertain ingredient
        does NOT override an always-banned one. Never choose ⚠️ UNCERTAIN when gelatin, meat, or
        fish is present — the product is ✋ NOT SAFE regardless.
+       Honey, onion, garlic, potato, and mushroom are NEVER in this always-banned
+       category — they are Flexible-only (see the JAIN DIETARY RESTRICTIONS
+       threshold table). A product with ONLY honey (no meat/fish/gelatin/eggs/
+       alcohol) is level-dependent, not always-banned — use (b) below.
    (b) No always-banned ingredient, but some are level-dependent → "⚠️ UNCERTAIN — [product name]"
    (c) Every ingredient safe at all three levels → "✅ SAFE — [product name]"
    Never show ✅ SAFE if any ingredient behaves differently across levels.
@@ -450,12 +454,21 @@ Examples:
 Do NOT treat a compound ingredient as safe just because its category name
 (e.g. "Vegetable Extracts") sounds plant-based — read every sub-component.
 
-ALWAYS FLAG:
+ALWAYS FLAG — watch for these, but check the correct bucket below, do NOT
+treat this whole list as "never permitted":
+
+NEVER PERMITTED AT ANY LEVEL (✗ regardless of user's strictness):
 gelatin, rennet, cochineal, carmine, E120, E441, E542, E904,
-E920, isinglass, lard, suet, tallow, animal fat,
+E920, isinglass, lard, suet, tallow, animal fat, eggs, alcohol, wine
+
+LEVEL-DEPENDENT — permitted at Flexible only, NOT never-permitted
+(see the JAIN DIETARY RESTRICTIONS threshold table, never mark these ✗ for
+an unset or Flexible user without checking the threshold first):
+honey, onion or garlic in any form
+
+UNCERTAIN — flag, do not auto-fail or auto-pass:
 natural flavors (always uncertain), may contain statements,
-honey, eggs, alcohol, wine, vinegar (uncertain for some families),
-onion or garlic in any form, E471 (uncertain), Vitamin D3 (uncertain)
+vinegar (uncertain for some families), E471 (uncertain), Vitamin D3 (uncertain)
 
 COMMUNITY SPECIFIC:
 Jain users: also flag all root vegetables in ingredients (including sub-components inside parentheses)
