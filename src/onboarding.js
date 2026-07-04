@@ -46,7 +46,7 @@ export function getStrictnessDetails(community) {
 // and the button body so the two can never drift.
 const JAIN_BLURBS = {
   strict:   'no onion, garlic, or potato — dairy and most veg ok',
-  moderate: 'no onion, garlic, or potato — other roots, ginger & fermented foods are fine',
+  moderate: 'no onion, garlic, potato — roots, ginger & fermented foods are fine',
   flex:     'full veg — onion, garlic & potato ok; no meat, fish or animal-derived',
 };
 const BAPS_BLURBS = {
@@ -93,5 +93,25 @@ export function getStrictnessButtons(community) {
 Tap one below.`;
   const buttons = LEVELS.map(k => ({ id: String(ORDINAL[k]), title: LABELS[k] }));
   return { body, buttons };
+}
+
+// List-picker form of the reactive "specify your diet" nudge sent after a
+// MULTILEVEL verdict (rebuild-food.js). Uses sendList with a single
+// "Choose your diet" opener — a compact one-line reveal instead of showing
+// all 3 options up front. Body stays short; blurbs live in the sheet row
+// descriptions instead. NOTE: tapping a row echoes its title AND
+// description back into the chat as "what the user sent" (WhatsApp's own
+// list-reply rendering) — accepted trade-off for showing the blurbs where
+// the user actually picks. IDs are '1'..'3' — the exact tokens the typed
+// pending flow already parses, so a tap and a typed digit take the
+// identical code path. Descriptions share JAIN_BLURBS/BAPS_BLURBS with the
+// buttons above so wording never drifts, capped at WhatsApp's 72-char
+// list-row description limit.
+export function getDietNudgeListPicker(community) {
+  const blurbs = community === 'baps' ? BAPS_BLURBS : JAIN_BLURBS;
+  const body = 'Specify your diet, so we can customize further.';
+  const buttonLabel = 'Choose your diet';
+  const rows = LEVELS.map(k => ({ id: String(ORDINAL[k]), title: LABELS[k], description: blurbs[k] }));
+  return { body, buttonLabel, rows };
 }
 

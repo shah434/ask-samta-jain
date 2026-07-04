@@ -3,7 +3,7 @@
 // (fetch is stubbed — no network).
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { extractInteractiveText } from '../src/utils.js';
-import { getStrictnessButtons } from '../src/onboarding.js';
+import { getStrictnessButtons, getDietNudgeListPicker } from '../src/onboarding.js';
 import { sendButtons } from '../src/whatsapp.js';
 
 describe('extractInteractiveText — taps become typed tokens', () => {
@@ -47,6 +47,23 @@ describe('getStrictnessButtons — ids match the typed tokens', () => {
       for (const b of buttons) expect(b.title.length).toBeLessThanOrEqual(20);
       expect(body).not.toMatch(/details/i);    // the "type details" hint was removed
       expect(body.length).toBeLessThanOrEqual(1024); // WhatsApp body limit
+    });
+  }
+});
+
+describe('getDietNudgeListPicker — ids match the typed tokens, descriptions fit the list cap', () => {
+  for (const community of ['jain', 'baps']) {
+    it(`${community}: 3 rows, ids 1-3, titles/descriptions fit WhatsApp limits, body fits the 1024 cap`, () => {
+      const { body, buttonLabel, rows } = getDietNudgeListPicker(community);
+      expect(rows).toHaveLength(3);
+      expect(rows.map(r => r.id)).toEqual(['1', '2', '3']);
+      for (const r of rows) {
+        expect(r.title.length).toBeLessThanOrEqual(24);
+        expect(r.description.length).toBeLessThanOrEqual(72);
+      }
+      expect(buttonLabel.length).toBeLessThanOrEqual(20);
+      expect(body.length).toBeLessThanOrEqual(1024);
+      expect(body).toContain('Specify your diet');
     });
   }
 });
@@ -114,11 +131,26 @@ describe('classify — level-less strictness change shows the picker', () => {
     }
   });
 
+  it('"change my diet" (bare, no level/restriction suffix) → ask_level — this is the exact phrase advertised in the strictness-confirmation message', async () => {
+    const { classify } = await import('../src/classify.js');
+    const intent = classify('change my diet');
+    expect(intent.journey).toBe('profile_update');
+    expect(intent.params.ask_level).toBe(true);
+  });
+
   it('"change my strictness to strict" still extracts the level directly (no picker)', async () => {
     const { classify } = await import('../src/classify.js');
     const intent = classify('change my strictness to strict');
     expect(intent.journey).toBe('profile_update');
     expect(intent.params.strictness_level).toBe('strict');
+    expect(intent.params.ask_level).toBeUndefined();
+  });
+
+  it('"change my diet to moderate" extracts the level directly (no picker)', async () => {
+    const { classify } = await import('../src/classify.js');
+    const intent = classify('change my diet to moderate');
+    expect(intent.journey).toBe('profile_update');
+    expect(intent.params.strictness_level).toBe('moderate');
     expect(intent.params.ask_level).toBeUndefined();
   });
 

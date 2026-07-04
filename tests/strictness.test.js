@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest';
 import {
   LEVELS, ORDINAL, THRESHOLD, LEVEL_BY_NUMBER,
   parseStrictnessInput, labelFor, isValidLevel, renderJainRules,
-  shouldAskStrictness, STRICTNESS_ASK_MAX,
+  shouldAskStrictness,
 } from '../src/strictness.js';
 
 describe('strictness — level table', () => {
@@ -151,8 +151,6 @@ describe('strictness — shouldAskStrictness', () => {
   const base = {
     strictnessSet: false,
     multiLevelVerdict: true,
-    askCount: 0,
-    alreadyAsked: false,
     isFasting: false,
     isGreeting: false,
   };
@@ -169,14 +167,8 @@ describe('strictness — shouldAskStrictness', () => {
     expect(shouldAskStrictness({ ...base, multiLevelVerdict: false })).toBe(false);
   });
 
-  it('stops asking at the lifetime cap', () => {
-    expect(shouldAskStrictness({ ...base, askCount: STRICTNESS_ASK_MAX - 1 })).toBe(true);
-    expect(shouldAskStrictness({ ...base, askCount: STRICTNESS_ASK_MAX })).toBe(false);
-    expect(shouldAskStrictness({ ...base, askCount: STRICTNESS_ASK_MAX + 5 })).toBe(false);
-  });
-
-  it('does not double-ask while a strictness question is still open', () => {
-    expect(shouldAskStrictness({ ...base, alreadyAsked: true })).toBe(false);
+  it('keeps asking with no lifetime cap', () => {
+    expect(shouldAskStrictness(base)).toBe(true);
   });
 
   it('does not pivot to a strictness ask during a fast', () => {
@@ -185,10 +177,6 @@ describe('strictness — shouldAskStrictness', () => {
 
   it('does not ask on a greeting', () => {
     expect(shouldAskStrictness({ ...base, isGreeting: true })).toBe(false);
-  });
-
-  it('the cap is 3', () => {
-    expect(STRICTNESS_ASK_MAX).toBe(3);
   });
 });
 

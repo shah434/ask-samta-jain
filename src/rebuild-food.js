@@ -3,12 +3,12 @@
 
 import { formatEventsForClaude } from './calendar.js';
 import { callClaude, CLAUDE_UNAVAILABLE } from './claude.js';
-import { sendMessage, sendButtons } from './whatsapp.js';
+import { sendMessage, sendList } from './whatsapp.js';
 import { updateUser } from './database.js';
 import { buildSystemPrompt, buildHistoryMessages, buildHistoryUpdate, stripTags, stripLevelMenu, stripLeadingFalseVerdict, verdictFooter } from './utils.js';
 import { searchProductIngredients } from './search.js';
-import { serializePending, readPending } from './pending.js';
-import { getStrictnessButtons } from './onboarding.js';
+import { serializePending } from './pending.js';
+import { getDietNudgeListPicker } from './onboarding.js';
 import { labelFor, ORDINAL, LEVELS, shouldAskStrictness } from './strictness.js';
 
 const TITHI_CLAIM_PATTERNS = [
@@ -206,11 +206,7 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   // present. Claude sometimes picks UNCERTAIN when an uncertain ingredient
   // (natural flavors) co-exists with an always-banned one (gelatin), letting the
   // uncertain item "win" the header. Always-banned beats uncertain — upgrade.
-  if (/^⚠️\s*UNCERTAIN/i.test(cleanResponse.trimStart()) && /^✗/m.test(cleanResponse)) {
-    cleanResponse = cleanResponse.replace(/^⚠️\s*UNCERTAIN/, '✋ NOT SAFE');
-    console.log('[verdict] upgraded UNCERTAIN→NOT SAFE: always-banned ✗ ingredient present');
-  }
-
+  //
   // Gap 1: ✅ SAFE header + ✗ ingredient line (unset user) → must be NOT SAFE.
   // The hasSafeVerdict block below covers set users; unset users were unguarded.
   // ✗ at line-start is exclusively a label-scan ingredient marker — no false-positive risk.
@@ -218,13 +214,29 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   // Gap 2: ✅ SAFE header + ⚠️ ingredient line (unset user) → must be UNCERTAIN.
   // ⚠️ appears in general responses too (warnings, notes), so this guard requires the
   // *Ingredients:* header to confirm we're actually in a label scan format.
-  if (!user.strictness && /^✅\s*SAFE/i.test(cleanResponse.trimStart())) {
-    if (/^✗/m.test(cleanResponse)) {
-      cleanResponse = cleanResponse.replace(/^✅\s*SAFE/, '✋ NOT SAFE');
-      console.log('[verdict] upgraded SAFE→NOT SAFE (unset): ✗ ingredient present');
-    } else if (/^\*Ingredients:\*\s*$/m.test(cleanResponse) && /^⚠️/m.test(cleanResponse)) {
-      cleanResponse = cleanResponse.replace(/^✅\s*SAFE/, '⚠️ UNCERTAIN');
-      console.log('[verdict] upgraded SAFE→UNCERTAIN (unset): ⚠️ ingredient in label scan');
+  //
+  // NONE of these apply when multiLevelVerdict is true: that means Claude already
+  // gave the merged threshold line ("✅ SAFE if you're on a Flexible diet — ⚠️
+  // uncertain on a Strict or Moderate diet..."), which correctly encodes SAFE at
+  // the loosest level and uncertain/not-permitted at stricter ones in one line.
+  // Blindly swapping "✅ SAFE" for "⚠️ UNCERTAIN" there mangled a CORRECT response
+  // into "⚠️ UNCERTAIN if you're on a Flexible diet — ⚠️ uncertain on a Strict or
+  // Moderate diet..." — these guards predate the merged-line format and were only
+  // ever meant for the standalone all-or-nothing badges (case a/c, no marker).
+  if (!multiLevelVerdict) {
+    if (/^⚠️\s*UNCERTAIN/i.test(cleanResponse.trimStart()) && /^✗/m.test(cleanResponse)) {
+      cleanResponse = cleanResponse.replace(/^⚠️\s*UNCERTAIN/, '✋ NOT SAFE');
+      console.log('[verdict] upgraded UNCERTAIN→NOT SAFE: always-banned ✗ ingredient present');
+    }
+
+    if (!user.strictness && /^✅\s*SAFE/i.test(cleanResponse.trimStart())) {
+      if (/^✗/m.test(cleanResponse)) {
+        cleanResponse = cleanResponse.replace(/^✅\s*SAFE/, '✋ NOT SAFE');
+        console.log('[verdict] upgraded SAFE→NOT SAFE (unset): ✗ ingredient present');
+      } else if (/^\*Ingredients:\*\s*$/m.test(cleanResponse) && /^⚠️/m.test(cleanResponse)) {
+        cleanResponse = cleanResponse.replace(/^✅\s*SAFE/, '⚠️ UNCERTAIN');
+        console.log('[verdict] upgraded SAFE→UNCERTAIN (unset): ⚠️ ingredient in label scan');
+      }
     }
   }
 
@@ -325,57 +337,47 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
       || "Let me know what you'd like to check 🙏🏾";
   }
 
-  // -- Strictness ask --------------------------------------------------------
-  // Ask the unset user their level ONLY when this answer was level-dependent —
-  // Claude signals that with the MULTILEVEL marker (a food/label/medicine
-  // verdict that changes with level). Safe-at-all-levels and never-permitted
-  // answers carry no marker, so casual chatter ("thanks", "who are you") that
-  // falls through classify's default `general` bucket never triggers an ask.
-  //
-  // A persistent per-user counter (strictness_ask_count) caps total asks at
-  // STRICTNESS_ASK_MAX, so we stop nagging even across many sessions. The
-  // transient strictness pending only blocks a double-ask while one is open.
+  // -- Strictness nudge -------------------------------------------------------
+  // Nudge the unset user to specify their diet ONLY when this answer was
+  // level-dependent — Claude signals that with the MULTILEVEL marker (a food/
+  // label/medicine verdict that changes with level). Safe-at-all-levels and
+  // never-permitted answers carry no marker, so casual chatter ("thanks",
+  // "who are you") that falls through classify's default `general` bucket
+  // never triggers a nudge. No lifetime cap — this fires on every MULTILEVEL
+  // verdict, since it's a single inline button rather than a blocking ask.
   // Gap 3: if the final verdict is ✋ NOT SAFE (always-banned), suppress the
-  // strictness ask even if Claude wrongly emitted MULTILEVEL:true. Asking
-  // "what's your level?" after a definitive NOT SAFE is confusing — gelatin
-  // fails at every level, so the level is irrelevant.
+  // nudge even if Claude wrongly emitted MULTILEVEL:true — gelatin fails at
+  // every level, so the level is irrelevant.
   const responseIsAlwaysBanned = /^✋\s*NOT SAFE/i.test(cleanResponse.trimStart());
 
   // Backstop: an UNSET user getting "your <Level> level" means Claude pulled a
   // stale level out of conversation history (profile says not set). Treat it
-  // as level-dependent so the buttons ask still goes out and the user can set
-  // a real level — even when the hallucinated verdict opens with NOT SAFE
+  // as level-dependent so the nudge still goes out and the user can set a
+  // real level — even when the hallucinated verdict opens with NOT SAFE
   // (that NOT SAFE came from the phantom level, not an always-banned food).
   const claimsLevelWhileUnset = !user.strictness &&
     /\byour (?:strict|moderate|flex\w*|strictness)\s*level\b/i.test(cleanResponse);
   if (claimsLevelWhileUnset) console.log('[verdict] unset_user_level_claim — history contamination, forcing strictness ask');
 
-  const askCount = user.strictness_ask_count || 0;
   const needsStrictnessAsk = shouldAskStrictness({
     strictnessSet: !!user.strictness,
     multiLevelVerdict: (multiLevelVerdict && !responseIsAlwaysBanned) || claimsLevelWhileUnset,
-    askCount,
-    alreadyAsked: readPending(user.pending_action)?.need === 'strictness',
     isFasting: intent.prompt_blocks.includes('fasting'),
     isGreeting: isLikelyGreeting(text),
   });
 
   const setPendingThisTurn = needsStrictnessAsk;
   if (setPendingThisTurn) {
-    // The ask is now a separate BUTTONS message sent after the verdict (below)
-    // — no longer appended to cleanResponse, so history stores just the verdict.
-    const fields = { strictness_ask_count: askCount + 1 };
     const rec = serializePending({ need: 'strictness', intent });
-    if (rec) fields.pending_action = rec;
-    await updateUser(phone, fields, env);
+    if (rec) await updateUser(phone, { pending_action: rec }, env);
   }
 
   // -- Send ------------------------------------------------------------------
   // Footer goes on label scans only, and only at send time — cleanResponse
   // itself stays footer-free so the followup-pending check and history never
   // see it. Two suppressions:
-  //   - strictness ask appended this turn: the footer would sit between the
-  //     question and the user's numbered reply (a second "close")
+  //   - strictness nudge appended this turn: the footer would sit between the
+  //     verdict and the picker (a second "close")
   //   - non-verdict replies ("send a clearer photo", fallback text): nothing
   //     was checked, so "checked with Samta" would be wrong
   if (!cleanResponse) cleanResponse = "Let me know what you'd like to check 🙏🏾";
@@ -386,11 +388,20 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   );
   await sendMessage(phone, tithiFact + cleanResponse + footer, env);
 
-  // Strictness ask as tappable buttons (ids '1'..'3' = the typed tokens, so a
-  // tap resolves through the exact same pending path as a typed digit).
+  // The nudge is a SEPARATE, short message — never appended to the verdict.
+  // WhatsApp caps interactive message bodies at 1024 chars, and label-scan
+  // verdicts (full ingredient lists) routinely blow past that; bundling the
+  // picker into that body made the send fail silently and fall back to a
+  // plain numbered list. Kept short here, it always stays well under the cap.
+  // A single "Choose your diet" opener (not 3 buttons shown up front) — the
+  // blurbs are in the body, read before tapping. The sheet rows carry NO
+  // description: WhatsApp echoes a tapped row's title AND description back
+  // into the chat as "what the user sent", so a description-less row keeps
+  // that echo to just the level name. ids '1'..'3' = the typed tokens, so a
+  // tap resolves through the exact same pending path as a typed digit.
   if (setPendingThisTurn) {
-    const { body, buttons } = getStrictnessButtons(user.community);
-    await sendButtons(phone, body, buttons, env);
+    const { body, buttonLabel, rows } = getDietNudgeListPicker(user.community);
+    await sendList(phone, body, buttonLabel, rows, env);
   }
 
   // -- Food follow-up pending ------------------------------------------------
