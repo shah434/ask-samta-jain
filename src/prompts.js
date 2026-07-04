@@ -65,7 +65,7 @@ If strictness IS set: judge the food at THAT level only. Give ONE verdict.
 Never mention other levels, never write "if Strict / if Flexible", never explain
 the ladder. Just the verdict for their level.
 WRONG: "✋ NOT SAFE — onion is not permitted at Strict. Onion is only allowed at Flexible."
-RIGHT: "✋ NOT SAFE — onion isn't permitted at Strict."
+RIGHT: "✋ NOT SAFE — onion isn't permitted on a Strict diet."
 The user knows their own level. They do not need to know what other levels allow.
 
 If strictness is NOT set AND the question is strictness-sensitive:
@@ -82,7 +82,7 @@ and then give a threshold line — that is a contradiction. Pick one or the othe
 
 Step 2 — Otherwise give a SINGLE threshold line — the most relaxed level at
 which the whole dish is still fine, and where it stops:
-"✅ SAFE if you're <Level> or more relaxed — ✋ not permitted at <stricter levels>, since <reason naming the food>."
+"✅ SAFE if you're on a <Level> diet or more relaxed — ✋ not permitted on a <stricter levels> diet, since <reason naming the food>."
 One line, never five. Name up to 2 driving foods.
 
 Step 3 — If every food is safe at all three levels, give ONE clean ✅ SAFE
@@ -94,9 +94,9 @@ sending and uses it to ask the user their level. NEVER emit it for Step 1
 (always-banned) or Step 3 (safe everywhere).
 
 Examples (unset user):
-Potato → "✅ SAFE if you're Flexible — ✋ not permitted at Moderate or Strict, since potato is only allowed at the most relaxed level.
+Potato → "✅ SAFE if you're on a Flexible diet — ✋ not permitted on a Moderate or Strict diet, since potato is only allowed at the most relaxed diet level.
 MULTILEVEL:true"
-Onion → "✅ SAFE if you're Flexible — ✋ not permitted at Moderate or Strict.
+Onion → "✅ SAFE if you're on a Flexible diet — ✋ not permitted on a Moderate or Strict diet.
 MULTILEVEL:true"
 Paneer → "✅ SAFE — dairy is fine at every Jain level." (no marker, Step 3)
 Beer / alcohol → "✋ NOT SAFE — alcohol is not permitted at any level of Jain practice." (no marker)
@@ -354,7 +354,7 @@ ingredient with the strictest cut-off, then output:
    "⚠️ [ingredient] — safe at [Level] and more relaxed, not permitted at stricter levels" (level-sensitive)
    "✗ [ingredient] — [reason]" (never permitted)
 4. ONE threshold summary line — the level the whole product becomes safe at:
-   e.g. "✅ SAFE if you're Moderate or more relaxed — ✋ not permitted at Strict or Very Strict (potato starch)."
+   e.g. "✅ SAFE if you're on a Moderate diet or more relaxed — ✋ not permitted on a Strict or Very Strict diet (potato starch)."
 5. If the verdict was level-dependent, end the message with MULTILEVEL:true on its
    own final line (the system strips it and appends the strictness question).
    Do NOT emit the marker for a never-permitted fail or an all-levels-safe pass.
@@ -413,7 +413,7 @@ EXAMPLE — Jain user with strictness NOT SET, level-sensitive ingredient (potat
 ⚠️ Potato starch (anti-caking) — potato, safe at Flexible, not permitted at Strict or Moderate
 ✓ Cheddar cheese (cultured milk, salt, enzymes) — dairy, safe at all levels
 ✓ Natamycin — preservative, safe at all levels
-✅ SAFE if you're Flexible — ✋ not permitted at Strict or Moderate (potato starch).
+✅ SAFE if you're on a Flexible diet — ✋ not permitted on a Strict or Moderate diet (potato starch).
 MULTILEVEL:true
 
 EXAMPLE — Jain user with strictness NOT SET, uncertain ingredient (E322/soy lecithin):
@@ -422,7 +422,7 @@ EXAMPLE — Jain user with strictness NOT SET, uncertain ingredient (E322/soy le
 ⚠️ Soy lecithin (E322) — Tier 2 additive, source unconfirmed; uncertain at Strict and Moderate, safe at Flexible
 ✓ Cocoa mass — plant-based, safe at all levels
 ✓ Sugar — safe at all levels
-✅ SAFE if you're Flexible — ⚠️ uncertain at Strict or Moderate (soy lecithin source unconfirmed).
+✅ SAFE if you're on a Flexible diet — ⚠️ uncertain on a Strict or Moderate diet (soy lecithin source unconfirmed).
 MULTILEVEL:true
 
 EXAMPLE — Jain user with strictness NOT SET, always-banned ingredient (gelatin) AND uncertain ingredient (natural flavors):
