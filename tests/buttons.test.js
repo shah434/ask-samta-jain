@@ -51,25 +51,19 @@ describe('getStrictnessButtons — ids match the typed tokens', () => {
   }
 });
 
-describe('getDietNudgeListPicker — ids match the typed tokens, blurbs live in the body', () => {
+describe('getDietNudgeListPicker — ids match the typed tokens, descriptions fit the list cap', () => {
   for (const community of ['jain', 'baps']) {
-    it(`${community}: 3 title-only rows, ids 1-3, blurbs in body, body fits the 1024 cap`, () => {
+    it(`${community}: 3 rows, ids 1-3, titles/descriptions fit WhatsApp limits, body fits the 1024 cap`, () => {
       const { body, buttonLabel, rows } = getDietNudgeListPicker(community);
       expect(rows).toHaveLength(3);
       expect(rows.map(r => r.id)).toEqual(['1', '2', '3']);
       for (const r of rows) {
         expect(r.title.length).toBeLessThanOrEqual(24);
-        // Rows carry NO description — that's what keeps the tap echo to just
-        // the level name. Blurbs moved to the body instead.
-        expect(r.description).toBeUndefined();
+        expect(r.description.length).toBeLessThanOrEqual(72);
       }
       expect(buttonLabel.length).toBeLessThanOrEqual(20);
       expect(body.length).toBeLessThanOrEqual(1024);
       expect(body).toContain('Specify your diet');
-      // Blurbs now render in the body so users read them before tapping.
-      expect(body).toContain('Strict');
-      expect(body).toContain('Moderate');
-      expect(body).toContain('Flexible');
     });
   }
 });
