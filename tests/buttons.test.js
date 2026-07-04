@@ -114,11 +114,26 @@ describe('classify — level-less strictness change shows the picker', () => {
     }
   });
 
+  it('"change my diet" (bare, no level/restriction suffix) → ask_level — this is the exact phrase advertised in the strictness-confirmation message', async () => {
+    const { classify } = await import('../src/classify.js');
+    const intent = classify('change my diet');
+    expect(intent.journey).toBe('profile_update');
+    expect(intent.params.ask_level).toBe(true);
+  });
+
   it('"change my strictness to strict" still extracts the level directly (no picker)', async () => {
     const { classify } = await import('../src/classify.js');
     const intent = classify('change my strictness to strict');
     expect(intent.journey).toBe('profile_update');
     expect(intent.params.strictness_level).toBe('strict');
+    expect(intent.params.ask_level).toBeUndefined();
+  });
+
+  it('"change my diet to moderate" extracts the level directly (no picker)', async () => {
+    const { classify } = await import('../src/classify.js');
+    const intent = classify('change my diet to moderate');
+    expect(intent.journey).toBe('profile_update');
+    expect(intent.params.strictness_level).toBe('moderate');
     expect(intent.params.ask_level).toBeUndefined();
   });
 
