@@ -90,7 +90,7 @@ export function getStrictnessButtons(community) {
 
 *${LABELS.flex}* — ${blurbs.flex}
 
-Tap one below — or type *details* for the full breakdown.`;
+Tap one below.`;
   const buttons = LEVELS.map(k => ({ id: String(ORDINAL[k]), title: LABELS[k] }));
   return { body, buttons };
 }

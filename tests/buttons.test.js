@@ -45,7 +45,7 @@ describe('getStrictnessButtons — ids match the typed tokens', () => {
       expect(buttons).toHaveLength(3);
       expect(buttons.map(b => b.id)).toEqual(['1', '2', '3']);
       for (const b of buttons) expect(b.title.length).toBeLessThanOrEqual(20);
-      expect(body).toMatch(/details/i);        // typed escape hatch still advertised
+      expect(body).not.toMatch(/details/i);    // the "type details" hint was removed
       expect(body.length).toBeLessThanOrEqual(1024); // WhatsApp body limit
     });
   }

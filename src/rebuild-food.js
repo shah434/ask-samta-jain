@@ -18,8 +18,13 @@ const TITHI_CLAIM_PATTERNS = [
   /\btoday\s+is\s+a\s+fast(?:ing)?\s+day\b/i,
 ];
 
+// Bare greeting ONLY — anchored at both ends so a real question that happens
+// to open with "Hello" ("Hello can I eat potato?") still counts as a genuine
+// food ask and doesn't suppress the strictness question. True bare greetings
+// never reach this handler anyway (worker.js's isBareGreeting intercepts them
+// earlier), so this is a backstop, not the primary guard.
 function isLikelyGreeting(text) {
-  return /^(hi|hello|hey|jai jinendra|namaste|hola)\b/i.test((text || '').trim());
+  return /^(hi|hello|hey|jai jinendra|namaste|hola)\b\s*[!.?]?$/i.test((text || '').trim());
 }
 
 // context = { messageType, imagePromise, calendarEvents, t0, ctx }
