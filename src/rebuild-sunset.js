@@ -11,6 +11,7 @@
 
 import { cityJourneyClaims, handleCityJourney } from './rebuild-city-journey.js';
 import { getSunForPlace, formatSunDataForClaude } from './sunset.js';
+import { computeNavkarsiTime, formatPachkhanBlock, formatPachkhanAnswer } from './pachkhan-times.js';
 import { sendMessage, sendButtons } from './whatsapp.js';
 import { callClaude, CLAUDE_UNAVAILABLE } from './claude.js';
 import { buildSystemPrompt, buildHistoryMessages, buildHistoryUpdate } from './utils.js';
@@ -31,6 +32,20 @@ async function answerSunset(phone, user, place, intent, env) {
     return;
   }
 
+  const kind = intent.params?.sun_kind || 'sunset';
+
+  // A standalone "what time is my Navkarsi?" ask — answer directly from the
+  // computed time, no Claude round-trip, no reminder offer.
+  if (kind === 'navkarsi') {
+    const navkarsiTime = computeNavkarsiTime(sunInfo);
+    const whenLabel = askedDay === 'tomorrow' ? ' tomorrow' : ' today';
+    const reply = formatPachkhanAnswer(navkarsiTime, sunInfo.city, whenLabel);
+    await sendMessage(phone, reply, env);
+    const question = intent.params?.original_text || `navkarsi${whenLabel}`;
+    await updateUser(phone, buildHistoryUpdate(user, question, reply), env);
+    return;
+  }
+
   // The reminder offer needs BOTH days' sun data. Fetch the day we don't already
   // have IN PARALLEL with the Claude call so it adds ~no latency (both cached
   // after the first lookup of the day).
@@ -40,15 +55,18 @@ async function answerSunset(phone, user, place, intent, env) {
 
   const sunData = formatSunDataForClaude(sunInfo);
   const system = buildSystemPrompt(user, '', sunData);
-  const kind = intent.params?.sun_kind || 'sunset';
   const when = askedDay === 'tomorrow' ? ' tomorrow' : '';
-  const reply = await callClaude([...buildHistoryMessages(user), { role: 'user', content: `${kind}${when}` }], system, env, 150);
-  if (reply === null) {
+  const claudeReply = await callClaude([...buildHistoryMessages(user), { role: 'user', content: `${kind}${when}` }], system, env, 150);
+  if (claudeReply === null) {
     // API failure — apologise and skip history/pending writes entirely.
     otherDayPromise.catch(() => {}); // in-flight; suppress unhandled rejection
     await sendMessage(phone, CLAUDE_UNAVAILABLE, env);
     return;
   }
+  // Append the deterministic Navkarsi time to sunrise replies only.
+  const reply = kind === 'sunrise'
+    ? `${claudeReply}${formatPachkhanBlock(computeNavkarsiTime(sunInfo))}`
+    : claudeReply;
 
   // -- Reminder offer (opt-in) -----------------------------------------------
   const otherSun = await otherDayPromise;
