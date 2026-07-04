@@ -3,7 +3,7 @@
 // (fetch is stubbed — no network).
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { extractInteractiveText } from '../src/utils.js';
-import { getStrictnessButtons } from '../src/onboarding.js';
+import { getStrictnessButtons, getStrictnessRows } from '../src/onboarding.js';
 import { sendButtons } from '../src/whatsapp.js';
 
 describe('extractInteractiveText — taps become typed tokens', () => {
@@ -47,6 +47,20 @@ describe('getStrictnessButtons — ids match the typed tokens', () => {
       for (const b of buttons) expect(b.title.length).toBeLessThanOrEqual(20);
       expect(body).not.toMatch(/details/i);    // the "type details" hint was removed
       expect(body.length).toBeLessThanOrEqual(1024); // WhatsApp body limit
+    });
+  }
+});
+
+describe('getStrictnessRows — ids match the typed tokens, descriptions fit the list cap', () => {
+  for (const community of ['jain', 'baps']) {
+    it(`${community}: 3 rows, ids 1-3, titles/descriptions fit WhatsApp limits`, () => {
+      const rows = getStrictnessRows(community);
+      expect(rows).toHaveLength(3);
+      expect(rows.map(r => r.id)).toEqual(['1', '2', '3']);
+      for (const r of rows) {
+        expect(r.title.length).toBeLessThanOrEqual(24);
+        expect(r.description.length).toBeLessThanOrEqual(72);
+      }
     });
   }
 });

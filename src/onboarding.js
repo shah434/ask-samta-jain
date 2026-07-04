@@ -46,7 +46,7 @@ export function getStrictnessDetails(community) {
 // and the button body so the two can never drift.
 const JAIN_BLURBS = {
   strict:   'no onion, garlic, or potato — dairy and most veg ok',
-  moderate: 'no onion, garlic, or potato — other roots, ginger & fermented foods are fine',
+  moderate: 'no onion, garlic, potato — roots, ginger & fermented foods are fine',
   flex:     'full veg — onion, garlic & potato ok; no meat, fish or animal-derived',
 };
 const BAPS_BLURBS = {
@@ -93,5 +93,16 @@ export function getStrictnessButtons(community) {
 Tap one below.`;
   const buttons = LEVELS.map(k => ({ id: String(ORDINAL[k]), title: LABELS[k] }));
   return { body, buttons };
+}
+
+// List-row form of the strictness levels, for the inline "specify your diet"
+// nudge attached to a MULTILEVEL verdict (rebuild-food.js). IDs are '1'..'3' —
+// the exact tokens the typed pending flow already parses, so tapping a row
+// resolves identically to a typed digit. Descriptions share JAIN_BLURBS/
+// BAPS_BLURBS with the buttons above so wording never drifts, but are capped
+// at WhatsApp's 72-char list-row description limit.
+export function getStrictnessRows(community) {
+  const blurbs = community === 'baps' ? BAPS_BLURBS : JAIN_BLURBS;
+  return LEVELS.map(k => ({ id: String(ORDINAL[k]), title: LABELS[k], description: blurbs[k] }));
 }
 

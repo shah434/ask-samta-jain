@@ -94,30 +94,22 @@ export function isValidLevel(key) {
 }
 
 // ── Reactive strictness ask ────────────────────────────────────────────────
-// How many times, across a user's whole life, we may append the "what's your
-// strictness?" question before giving up. A persistent counter (users.
-// strictness_ask_count) enforces this — the transient strictness pending only
-// prevents a double-ask while one question is still open.
-export const STRICTNESS_ASK_MAX = 3;
-
-// Pure decision: append the strictness question this turn?
-// We ask ONLY when the level genuinely changes the answer — signalled by the
-// MULTILEVEL marker Claude emits for a level-dependent food/label/medicine
-// verdict. Safe-at-all-levels and never-permitted answers carry no marker, so
-// they never trigger an ask. Bounded by STRICTNESS_ASK_MAX.
+// Pure decision: append the "specify your diet" nudge this turn?
+// We nudge ONLY when the level genuinely changes the answer — signalled by
+// the MULTILEVEL marker Claude emits for a level-dependent food/label/
+// medicine verdict. Safe-at-all-levels and never-permitted answers carry no
+// marker, so they never trigger a nudge. No lifetime cap — every MULTILEVEL
+// verdict to an unset user gets the nudge, since it's a low-friction inline
+// button rather than a blocking question.
 export function shouldAskStrictness({
   strictnessSet,
   multiLevelVerdict,
-  askCount = 0,
-  alreadyAsked = false,
   isFasting = false,
   isGreeting = false,
 }) {
   return (
     !strictnessSet &&
     !!multiLevelVerdict &&
-    askCount < STRICTNESS_ASK_MAX &&
-    !alreadyAsked &&
     !isFasting &&
     !isGreeting
   );
