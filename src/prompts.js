@@ -339,12 +339,18 @@ STRICTNESS NOT SET — label scan format:
 The three levels nest, so each ingredient has a single cut-off (the most relaxed
 level at which it is still not permitted). Scan every ingredient, find the
 ingredient with the strictest cut-off, then output:
-1. Verdict line first — HIERARCHY (strictly in this order):
+1. Verdict line(s) first — HIERARCHY (strictly in this order):
    (a) Any ingredient never permitted at any level (meat, fish, gelatin, eggs, alcohol) → "✋ NOT SAFE — [product name]"
        This takes priority even if other ingredients are merely uncertain. An uncertain ingredient
        does NOT override an always-banned one. Never choose ⚠️ UNCERTAIN when gelatin, meat, or
        fish is present — the product is ✋ NOT SAFE regardless.
-   (b) No always-banned ingredient, but some are level-dependent → "⚠️ UNCERTAIN — [product name]"
+   (b) No always-banned ingredient, but some are level-dependent → TWO lines, together, before
+       the ingredient list — never split apart, never repeated later in the message:
+       "⚠️ UNCERTAIN — [product name]"
+       "✅ SAFE if you're on a <Level> diet or more relaxed — ✋/⚠️ not permitted/uncertain on a
+       <stricter levels> diet (reason naming the driving ingredient(s))."
+       The user should learn where they actually stand before reading a single ingredient —
+       never make them scroll through the whole list to find this out.
    (c) Every ingredient safe at all three levels → "✅ SAFE — [product name]"
    Never show ✅ SAFE if any ingredient behaves differently across levels.
 2. "*Ingredients:*" header
@@ -353,8 +359,8 @@ ingredient with the strictest cut-off, then output:
    "✓ [ingredient] — [safe reason]" (safe at all levels)
    "⚠️ [ingredient] — safe at [Level] and more relaxed, not permitted at stricter levels" (level-sensitive)
    "✗ [ingredient] — [reason]" (never permitted)
-4. ONE threshold summary line — the level the whole product becomes safe at:
-   e.g. "✅ SAFE if you're on a Moderate diet or more relaxed — ✋ not permitted on a Strict or Very Strict diet (potato starch)."
+4. Nothing after the ingredient list — the threshold line already ran in step 1(b).
+   Do NOT restate or summarize the verdict again at the end.
 5. If the verdict was level-dependent, end the message with MULTILEVEL:true on its
    own final line (the system strips it and appends the strictness question).
    Do NOT emit the marker for a never-permitted fail or an all-levels-safe pass.
@@ -409,20 +415,20 @@ For a safe swap, look for cheese blends without potato starch or potato flour.
 
 EXAMPLE — Jain user with strictness NOT SET, level-sensitive ingredient (potato):
 ⚠️ UNCERTAIN — Brand X Cheese Blend
+✅ SAFE if you're on a Flexible diet — ✋ not permitted on a Strict or Moderate diet (potato starch).
 *Ingredients:*
 ⚠️ Potato starch (anti-caking) — potato, safe at Flexible, not permitted at Strict or Moderate
 ✓ Cheddar cheese (cultured milk, salt, enzymes) — dairy, safe at all levels
 ✓ Natamycin — preservative, safe at all levels
-✅ SAFE if you're on a Flexible diet — ✋ not permitted on a Strict or Moderate diet (potato starch).
 MULTILEVEL:true
 
 EXAMPLE — Jain user with strictness NOT SET, uncertain ingredient (E322/soy lecithin):
 ⚠️ UNCERTAIN — Brand Y Dark Chocolate
+✅ SAFE if you're on a Flexible diet — ⚠️ uncertain on a Strict or Moderate diet (soy lecithin source unconfirmed).
 *Ingredients:*
 ⚠️ Soy lecithin (E322) — Tier 2 additive, source unconfirmed; uncertain at Strict and Moderate, safe at Flexible
 ✓ Cocoa mass — plant-based, safe at all levels
 ✓ Sugar — safe at all levels
-✅ SAFE if you're on a Flexible diet — ⚠️ uncertain on a Strict or Moderate diet (soy lecithin source unconfirmed).
 MULTILEVEL:true
 
 EXAMPLE — Jain user with strictness NOT SET, always-banned ingredient (gelatin) AND uncertain ingredient (natural flavors):
