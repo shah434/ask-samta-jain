@@ -16,7 +16,7 @@ import { routeFallback } from './src/route-fallback.js';
 import { sendMessage, sendButtons, sendList, sendReaction, sendImage, getImageAsBase64 } from './src/whatsapp.js';
 import { handleRebuildFood } from './src/rebuild-food.js';
 import { commitReminder, clearReminders, activeReminders, cancelSummary, confirmText, dispatchDueReminders, listRemindersText } from './src/reminders.js';
-import { DEFAULT_DIET, getWelcomeMessage, getStrictnessDetails, getStrictnessButtons } from './src/onboarding.js';
+import { DEFAULT_DIET, getWelcomeMessage, getStrictnessDetails } from './src/onboarding.js';
 import { getCalendarCached, getTodayAndUpcomingEvents } from './src/calendar.js';
 import { hashPhone, extractInteractiveText } from './src/utils.js';
 import { logEvent } from './src/events.js';
@@ -473,21 +473,14 @@ export default {
       }
 
       // -- "details" keyword — strictness level explainer --------------------
-      // Fires when strictness question is pending (show details + re-ask),
-      // OR when the user says "details" with no other pending context
-      // (treat as "what does my strictness level mean?").
+      // Fires when strictness question is pending (show the breakdown; the
+      // pending stays 'strictness' untouched so the buttons already on screen
+      // are still tappable — no need to re-send the menu), OR when the user
+      // says "details" with no other pending context (treat as "what does my
+      // strictness level mean?").
       if (messageType === 'text' && text.trim().toLowerCase() === 'details') {
         const detailsPending = readPending(user.pending_action);
-        if (detailsPending?.need === 'strictness') {
-          track('details');
-          await sendMessage(phone, getStrictnessDetails(user.community), env);
-          const strictnessBtns = getStrictnessButtons(user.community);
-          await sendButtons(phone, strictnessBtns.body, strictnessBtns.buttons, env);
-          const rec = serializePending({ need: 'strictness', intent: { journey: 'food', params: {} } });
-          if (rec) await updateUser(phone, { pending_action: rec }, env);
-          return new Response('OK', { status: 200 });
-        }
-        if (!detailsPending) {
+        if (detailsPending?.need === 'strictness' || !detailsPending) {
           track('details');
           await sendMessage(phone, getStrictnessDetails(user.community), env);
           return new Response('OK', { status: 200 });
