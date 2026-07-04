@@ -344,9 +344,10 @@ ingredient with the strictest cut-off, then output:
        This takes priority even if other ingredients are merely uncertain. An uncertain ingredient
        does NOT override an always-banned one. Never choose ⚠️ UNCERTAIN when gelatin, meat, or
        fish is present — the product is ✋ NOT SAFE regardless.
-   (b) No always-banned ingredient, but some are level-dependent → TWO lines, together, before
-       the ingredient list — never split apart, never repeated later in the message:
-       "⚠️ UNCERTAIN — [product name]"
+   (b) No always-banned ingredient, but some are level-dependent → ONE line only, before the
+       ingredient list — the threshold line already says SAFE or UNCERTAIN per level, so do NOT
+       also open with a separate "⚠️ UNCERTAIN — [product name]" badge above it. That would just
+       repeat the same verdict twice in different words:
        "✅ SAFE if you're on a <Level> diet or more relaxed — ✋/⚠️ not permitted/uncertain on a
        <stricter levels> diet (reason naming the driving ingredient(s))."
        The user should learn where they actually stand before reading a single ingredient —
@@ -414,7 +415,6 @@ EXAMPLE — Moderate Jain user, same product (dairy is fine at Moderate, potato 
 For a safe swap, look for cheese blends without potato starch or potato flour.
 
 EXAMPLE — Jain user with strictness NOT SET, level-sensitive ingredient (potato):
-⚠️ UNCERTAIN — Brand X Cheese Blend
 ✅ SAFE if you're on a Flexible diet — ✋ not permitted on a Strict or Moderate diet (potato starch).
 *Ingredients:*
 ⚠️ Potato starch (anti-caking) — potato, safe at Flexible, not permitted at Strict or Moderate
@@ -423,7 +423,6 @@ EXAMPLE — Jain user with strictness NOT SET, level-sensitive ingredient (potat
 MULTILEVEL:true
 
 EXAMPLE — Jain user with strictness NOT SET, uncertain ingredient (E322/soy lecithin):
-⚠️ UNCERTAIN — Brand Y Dark Chocolate
 ✅ SAFE if you're on a Flexible diet — ⚠️ uncertain on a Strict or Moderate diet (soy lecithin source unconfirmed).
 *Ingredients:*
 ⚠️ Soy lecithin (E322) — Tier 2 additive, source unconfirmed; uncertain at Strict and Moderate, safe at Flexible
