@@ -51,15 +51,15 @@ describe('getStrictnessButtons — ids match the typed tokens', () => {
   }
 });
 
-describe('getDietNudgeListPicker — ids match the typed tokens, rows carry no description (no echoed blurb)', () => {
+describe('getDietNudgeListPicker — ids match the typed tokens, descriptions fit the list cap', () => {
   for (const community of ['jain', 'baps']) {
-    it(`${community}: 3 rows, ids 1-3, no description, titles fit the 24-char limit, body fits the 1024 cap`, () => {
+    it(`${community}: 3 rows, ids 1-3, titles/descriptions fit WhatsApp limits, body fits the 1024 cap`, () => {
       const { body, buttonLabel, rows } = getDietNudgeListPicker(community);
       expect(rows).toHaveLength(3);
       expect(rows.map(r => r.id)).toEqual(['1', '2', '3']);
       for (const r of rows) {
         expect(r.title.length).toBeLessThanOrEqual(24);
-        expect(r.description).toBeUndefined();
+        expect(r.description.length).toBeLessThanOrEqual(72);
       }
       expect(buttonLabel.length).toBeLessThanOrEqual(20);
       expect(body.length).toBeLessThanOrEqual(1024);
