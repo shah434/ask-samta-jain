@@ -3,12 +3,12 @@
 
 import { formatEventsForClaude } from './calendar.js';
 import { callClaude, CLAUDE_UNAVAILABLE } from './claude.js';
-import { sendMessage, sendButtons } from './whatsapp.js';
+import { sendMessage, sendList } from './whatsapp.js';
 import { updateUser } from './database.js';
 import { buildSystemPrompt, buildHistoryMessages, buildHistoryUpdate, stripTags, stripLevelMenu, stripLeadingFalseVerdict, verdictFooter } from './utils.js';
 import { searchProductIngredients } from './search.js';
 import { serializePending } from './pending.js';
-import { getDietNudgeButtons } from './onboarding.js';
+import { getDietNudgeListPicker } from './onboarding.js';
 import { labelFor, ORDINAL, LEVELS, shouldAskStrictness } from './strictness.js';
 
 const TITHI_CLAIM_PATTERNS = [
@@ -381,14 +381,15 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   // verdicts (full ingredient lists) routinely blow past that; bundling the
   // picker into that body made the send fail silently and fall back to a
   // plain numbered list. Kept short here, it always stays well under the cap.
-  // Buttons, not a list: WhatsApp echoes a tapped list row's title AND
-  // description back into the chat as "what the user sent" — a wall of text
-  // for one tap. A button only echoes its short title. ids '1'..'3' = the
-  // typed tokens, so a tap resolves through the exact same pending path as a
-  // typed digit.
+  // A single "Choose your diet" opener (not 3 buttons shown up front) — the
+  // blurbs are in the body, read before tapping. The sheet rows carry NO
+  // description: WhatsApp echoes a tapped row's title AND description back
+  // into the chat as "what the user sent", so a description-less row keeps
+  // that echo to just the level name. ids '1'..'3' = the typed tokens, so a
+  // tap resolves through the exact same pending path as a typed digit.
   if (setPendingThisTurn) {
-    const { body, buttons } = getDietNudgeButtons(user.community);
-    await sendButtons(phone, body, buttons, env);
+    const { body, buttonLabel, rows } = getDietNudgeListPicker(user.community);
+    await sendList(phone, body, buttonLabel, rows, env);
   }
 
   // -- Food follow-up pending ------------------------------------------------

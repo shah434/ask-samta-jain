@@ -3,7 +3,7 @@
 // (fetch is stubbed — no network).
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { extractInteractiveText } from '../src/utils.js';
-import { getStrictnessButtons, getDietNudgeButtons } from '../src/onboarding.js';
+import { getStrictnessButtons, getDietNudgeListPicker } from '../src/onboarding.js';
 import { sendButtons } from '../src/whatsapp.js';
 
 describe('extractInteractiveText — taps become typed tokens', () => {
@@ -51,13 +51,17 @@ describe('getStrictnessButtons — ids match the typed tokens', () => {
   }
 });
 
-describe('getDietNudgeButtons — ids match the typed tokens, titles stay bare (no echoed blurb)', () => {
+describe('getDietNudgeListPicker — ids match the typed tokens, rows carry no description (no echoed blurb)', () => {
   for (const community of ['jain', 'baps']) {
-    it(`${community}: 3 buttons, ids 1-3, titles fit the 20-char limit, body fits the 1024 cap`, () => {
-      const { body, buttons } = getDietNudgeButtons(community);
-      expect(buttons).toHaveLength(3);
-      expect(buttons.map(b => b.id)).toEqual(['1', '2', '3']);
-      for (const b of buttons) expect(b.title.length).toBeLessThanOrEqual(20);
+    it(`${community}: 3 rows, ids 1-3, no description, titles fit the 24-char limit, body fits the 1024 cap`, () => {
+      const { body, buttonLabel, rows } = getDietNudgeListPicker(community);
+      expect(rows).toHaveLength(3);
+      expect(rows.map(r => r.id)).toEqual(['1', '2', '3']);
+      for (const r of rows) {
+        expect(r.title.length).toBeLessThanOrEqual(24);
+        expect(r.description).toBeUndefined();
+      }
+      expect(buttonLabel.length).toBeLessThanOrEqual(20);
       expect(body.length).toBeLessThanOrEqual(1024);
       expect(body).toContain('Specify your diet');
     });

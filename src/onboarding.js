@@ -95,15 +95,16 @@ Tap one below.`;
   return { body, buttons };
 }
 
-// Button form of the reactive "specify your diet" nudge sent after a
-// MULTILEVEL verdict (rebuild-food.js). Uses sendButtons — NOT sendList —
-// deliberately: WhatsApp echoes a tapped list row's title AND description
-// back into the chat as "what the user sent", which read like a wall of
-// text for a single tap. A reply button only echoes its (short) title, so
-// the blurbs go in the body instead, seen before tapping but not echoed
-// after. IDs are '1'..'3' — the exact tokens the typed pending flow already
-// parses, so a tap and a typed digit take the identical code path.
-export function getDietNudgeButtons(community) {
+// List-picker form of the reactive "specify your diet" nudge sent after a
+// MULTILEVEL verdict (rebuild-food.js). Uses sendList with a single
+// "Choose your diet" opener — a compact one-line reveal instead of showing
+// all 3 options up front — but the blurbs live in the BODY (read before
+// tapping "Choose your diet"), and the sheet rows carry NO description.
+// WhatsApp echoes a tapped list row's title AND description back into the
+// chat as "what the user sent"; omitting the description keeps that echo to
+// just the level name. IDs are '1'..'3' — the exact tokens the typed pending
+// flow already parses, so a tap and a typed digit take the identical path.
+export function getDietNudgeListPicker(community) {
   const blurbs = community === 'baps' ? BAPS_BLURBS : JAIN_BLURBS;
   const body = `Specify your diet, so we can customize further.
 
@@ -112,7 +113,8 @@ export function getDietNudgeButtons(community) {
 *${LABELS.moderate}* — ${blurbs.moderate}
 
 *${LABELS.flex}* — ${blurbs.flex}`;
-  const buttons = LEVELS.map(k => ({ id: String(ORDINAL[k]), title: LABELS[k] }));
-  return { body, buttons };
+  const buttonLabel = 'Choose your diet';
+  const rows = LEVELS.map(k => ({ id: String(ORDINAL[k]), title: LABELS[k] }));
+  return { body, buttonLabel, rows };
 }
 
