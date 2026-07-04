@@ -11,7 +11,6 @@
 // regexes — imports from here. Nothing hardcodes the level names elsewhere.
 // ============================================
 
-export const STRICTNESS_SCHEMA_VERSION = 6;
 // Bump on any rule change. Embedded in the cached prompt block so a deploy
 // busts the 1h shared cache instead of serving stale rules.
 export const RULESET_VERSION = 'jain-v6';
@@ -88,10 +87,6 @@ export function parseStrictnessInput(text) {
 // Longest / multi-word alternatives first so "very strict" wins over "strict".
 export const LEVEL_WORD_PATTERN =
   '(?:very[ -]?strict|monk(?:[ -]level)?|maharaj|strict|moderate|flexible|flex|relaxed|relax)';
-
-export function isValidLevel(key) {
-  return LEVELS.includes(key);
-}
 
 // ── Reactive strictness ask ────────────────────────────────────────────────
 // Pure decision: append the "specify your diet" nudge this turn?

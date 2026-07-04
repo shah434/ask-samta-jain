@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   LEVELS, ORDINAL, THRESHOLD, LEVEL_BY_NUMBER,
-  parseStrictnessInput, labelFor, isValidLevel, renderJainRules,
+  parseStrictnessInput, labelFor, renderJainRules,
   shouldAskStrictness,
 } from '../src/strictness.js';
 
@@ -74,15 +74,6 @@ describe('strictness — helpers', () => {
     expect(labelFor('moderate')).toBe('Moderate');
     expect(labelFor(undefined)).toBe('not set');
     expect(labelFor('bogus')).toBe('not set');
-  });
-
-  it('isValidLevel guards the key space', () => {
-    expect(isValidLevel('strict')).toBe(true);
-    expect(isValidLevel('moderate')).toBe(true);
-    expect(isValidLevel('flex')).toBe(true);
-    expect(isValidLevel('flexible')).toBe(false); // synonym, not a stored key
-    expect(isValidLevel('very_strict')).toBe(false); // old level, removed
-    expect(isValidLevel('relaxed')).toBe(false);   // old level, removed
   });
 });
 
