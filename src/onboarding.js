@@ -42,27 +42,56 @@ export function getStrictnessDetails(community) {
 *${LABELS.flex}* — Full Jain veg — onion, garlic & potato ok; no meat, fish, eggs, or animal-derived.`;
 }
 
+// One source for the per-level one-liners — used by both the typed question
+// and the button body so the two can never drift.
+const JAIN_BLURBS = {
+  strict:   'no onion, garlic, or potato — dairy and most veg ok',
+  moderate: 'no onion, garlic, or potato — other roots, ginger & fermented foods are fine',
+  flex:     'full veg — onion, garlic & potato ok; no meat, fish or animal-derived',
+};
+const BAPS_BLURBS = {
+  strict:   'no onion/garlic in any form',
+  moderate: 'core rules, flexible on edge cases',
+  flex:     'basic vegetarian rules',
+};
+
 export function getStrictnessQuestion(community) {
   // BAPS keeps its own 3-level scale.
   if (community === 'baps') {
     return `So I can tailor future answers — which fits you?
-1 — Strict (no onion/garlic in any form)
-2 — Moderate (core rules, flexible on edge cases)
-3 — Flexible (basic vegetarian rules)
+1 — Strict (${BAPS_BLURBS.strict})
+2 — Moderate (${BAPS_BLURBS.moderate})
+3 — Flexible (${BAPS_BLURBS.flex})
 
 Type *details* to see what's allowed at each level before choosing.`;
   }
-  const blurbs = {
-    strict:   'no onion, garlic, or potato — dairy and most veg ok',
-    moderate: 'no onion, garlic, or potato — other roots, ginger & fermented foods are fine',
-    flex:     'full veg — onion, garlic & potato ok; no meat, fish, eggs, or animal-derived',
-  };
   const lines = LEVELS
-    .map((k) => `${ORDINAL[k]} — ${LABELS[k]} (${blurbs[k]})`)
+    .map((k) => `${ORDINAL[k]} — ${LABELS[k]} (${JAIN_BLURBS[k]})`)
     .join('\n');
   return `What dietary restriction do you usually follow?
 ${lines}
 
 Type *details* to see what's included at each level before choosing.`;
+}
+
+// Button form of the strictness question. IDs are '1'..'3' — the exact tokens
+// the typed pending flow already parses, so a tap and a typed digit take the
+// identical code path. Used with sendButtons(); typed replies keep working.
+export function getStrictnessButtons(community) {
+  const blurbs = community === 'baps' ? BAPS_BLURBS : JAIN_BLURBS;
+  const intro = community === 'baps'
+    ? 'So I can tailor future answers — which fits you?'
+    : 'What dietary restriction do you usually follow?';
+  const body = `${intro}
+
+*${LABELS.strict}* — ${blurbs.strict}
+
+*${LABELS.moderate}* — ${blurbs.moderate}
+
+*${LABELS.flex}* — ${blurbs.flex}
+
+Tap one below — or type *details* for the full breakdown.`;
+  const buttons = LEVELS.map(k => ({ id: String(ORDINAL[k]), title: LABELS[k] }));
+  return { body, buttons };
 }
 

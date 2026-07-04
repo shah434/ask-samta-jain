@@ -3,12 +3,12 @@
 
 import { formatEventsForClaude } from './calendar.js';
 import { callClaude, CLAUDE_UNAVAILABLE } from './claude.js';
-import { sendMessage } from './whatsapp.js';
+import { sendMessage, sendButtons } from './whatsapp.js';
 import { updateUser } from './database.js';
 import { buildSystemPrompt, buildHistoryMessages, buildHistoryUpdate, stripTags, stripLevelMenu, stripLeadingFalseVerdict, verdictFooter } from './utils.js';
 import { searchProductIngredients } from './search.js';
 import { serializePending, readPending } from './pending.js';
-import { getStrictnessQuestion } from './onboarding.js';
+import { getStrictnessButtons } from './onboarding.js';
 import { labelFor, ORDINAL, LEVELS, shouldAskStrictness } from './strictness.js';
 
 const TITHI_CLAIM_PATTERNS = [
@@ -290,8 +290,11 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   }
 
   // Strip self-correction blocks: Claude writes "Wait — [reason]\n\n[full corrected response]".
-  // Keep only the corrected version after the "Wait" paragraph.
-  const waitMatch = cleanResponse.match(/\nWait[—–\-][^\n]*\n\n((?:✋|✅|⚠️)[\s\S]+)/i);
+  // Keep only the corrected version after the "Wait" paragraph. Punctuation
+  // right after "Wait" is REQUIRED ("Wait —", "Wait,", "Wait:") so legit
+  // fasting text like "Wait until sunset..." or "Wait 48 minutes after
+  // sunrise..." can never trigger the stripper and chop a real verdict.
+  const waitMatch = cleanResponse.match(/\n\s*Wait\s*[—–\-,.:][^\n]*\n+((?:✋|✅|⚠️)[\s\S]+)/i);
   if (waitMatch) {
     cleanResponse = waitMatch[1].trim();
     console.log('[response] stripped self-correction block');
@@ -333,10 +336,19 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   // fails at every level, so the level is irrelevant.
   const responseIsAlwaysBanned = /^✋\s*NOT SAFE/i.test(cleanResponse.trimStart());
 
+  // Backstop: an UNSET user getting "your <Level> level" means Claude pulled a
+  // stale level out of conversation history (profile says not set). Treat it
+  // as level-dependent so the buttons ask still goes out and the user can set
+  // a real level — even when the hallucinated verdict opens with NOT SAFE
+  // (that NOT SAFE came from the phantom level, not an always-banned food).
+  const claimsLevelWhileUnset = !user.strictness &&
+    /\byour (?:strict|moderate|flex\w*|strictness)\s*level\b/i.test(cleanResponse);
+  if (claimsLevelWhileUnset) console.log('[verdict] unset_user_level_claim — history contamination, forcing strictness ask');
+
   const askCount = user.strictness_ask_count || 0;
   const needsStrictnessAsk = shouldAskStrictness({
     strictnessSet: !!user.strictness,
-    multiLevelVerdict: multiLevelVerdict && !responseIsAlwaysBanned,
+    multiLevelVerdict: (multiLevelVerdict && !responseIsAlwaysBanned) || claimsLevelWhileUnset,
     askCount,
     alreadyAsked: readPending(user.pending_action)?.need === 'strictness',
     isFasting: intent.prompt_blocks.includes('fasting'),
@@ -345,7 +357,8 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
 
   const setPendingThisTurn = needsStrictnessAsk;
   if (setPendingThisTurn) {
-    cleanResponse += '\n\n' + getStrictnessQuestion(user.community);
+    // The ask is now a separate BUTTONS message sent after the verdict (below)
+    // — no longer appended to cleanResponse, so history stores just the verdict.
     const fields = { strictness_ask_count: askCount + 1 };
     const rec = serializePending({ need: 'strictness', intent });
     if (rec) fields.pending_action = rec;
@@ -367,6 +380,13 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
     env.BOT_WA_LINK
   );
   await sendMessage(phone, tithiFact + cleanResponse + footer, env);
+
+  // Strictness ask as tappable buttons (ids '1'..'3' = the typed tokens, so a
+  // tap resolves through the exact same pending path as a typed digit).
+  if (setPendingThisTurn) {
+    const { body, buttons } = getStrictnessButtons(user.community);
+    await sendButtons(phone, body, buttons, env);
+  }
 
   // -- Food follow-up pending ------------------------------------------------
   // Set when Claude ended with a question OR generated a numbered menu.

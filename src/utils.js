@@ -117,13 +117,31 @@ export function stripLevelMenu(text) {
     .trim();
 }
 
+// Interactive replies (button taps / list picks) carry a payload id we chose
+// at send time. IDs are always the exact token the typed flow already accepts
+// ("1".."3", "yes", "YES"), so normalizing a tap to plain text makes every
+// pending, guard, and classifier work unchanged. Returns null when the
+// message isn't interactive or carries nothing usable.
+export function extractInteractiveText(message) {
+  if (!message) return null;
+  if (message.type === 'interactive') {
+    return message.interactive?.button_reply?.id
+        ?? message.interactive?.list_reply?.id
+        ?? null;
+  }
+  if (message.type === 'button') { // legacy template quick-reply shape
+    return message.button?.payload ?? message.button?.text ?? null;
+  }
+  return null;
+}
+
 // Attribution footer for label-scan verdicts only. A forwarded verdict loses
 // all context — this line survives the forward and carries the way back to the
 // bot. Appended at SEND time only, never stored in history, so Claude never
 // sees it and can't start mimicking it.
 export function verdictFooter(isLabelScan, botLink) {
   if (!isLabelScan) return '';
-  return `\n\n— Forward this to friends & family 🙏🏾 Samta${botLink ? ` · ${botLink}` : ''}`;
+  return `\n\n— Forward this to friends & family${botLink ? ` · ${botLink}` : ''}`;
 }
 
 // Wraps fetch with an AbortController timeout. Throws AbortError if exceeded.
@@ -170,7 +188,9 @@ HISTORY WARNING: Conversation history may reference tithis from previous days. T
   const search = searchSnippets ? `\n${searchSnippets}` : '';
 
   const strictnessReminder = !user.strictness
-    ? `\nSTRICTNESS OVERRIDE: This user has NO strictness set. Do NOT assume a level. For any strictness-sensitive verdict (food or label scan), give the single threshold answer ("safe at <Level> and more relaxed; not permitted at stricter levels") instead of one flat verdict, and end the message with the hidden marker MULTILEVEL:true on its own line. If every ingredient is safe at all five levels, or something is never permitted at any level, give one clean verdict and do NOT emit the marker.
+    ? `\nHISTORY LEVELS ARE STALE: conversation history may mention a level ("your Moderate level") from before this user's profile changed. The profile line above is the ONLY source of truth — never repeat a level from history and never write "your <Level> level" when Strictness is "not set".
+NEVER ask the user for their level in prose ("let me know which fits you") — give the threshold verdict with the MULTILEVEL marker and the system will ask for you.
+STRICTNESS OVERRIDE: This user has NO strictness set. Do NOT assume a level. For any strictness-sensitive verdict (food or label scan), give the single threshold answer ("safe at <Level> and more relaxed; not permitted at stricter levels") instead of one flat verdict, and end the message with the hidden marker MULTILEVEL:true on its own line. If every ingredient is safe at all five levels, or something is never permitted at any level, give one clean verdict and do NOT emit the marker.
 CRITICAL: Do NOT write any numbered level menu, "Which level fits you best?", or list of strictness options. The system appends that automatically after your response. Any such list you write will be deleted before sending and wastes tokens.`
     : '';
 

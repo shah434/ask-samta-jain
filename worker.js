@@ -5,7 +5,7 @@
 // ============================================
 import { classify } from './src/classify.js';
 import { readPending, serializePending } from './src/pending.js';
-import { rulesFor, rulesForNumber, FAST_MENU, UPVAS_MENU } from './src/fasting-rules.js';
+import { rulesFor, rulesForNumber, FAST_MENU_LIST, UPVAS_MENU_BUTTONS } from './src/fasting-rules.js';
 import { handleRebuildSunset, rebuildSunsetClaims } from './src/rebuild-sunset.js';
 import { handleRebuildRestaurant, rebuildRestaurantClaims } from './src/rebuild-restaurant.js';
 import { handleCityUpdate, cityUpdateClaims } from './src/rebuild-city-update.js';
@@ -13,12 +13,12 @@ import { handleProfileUpdate, profileUpdateClaims } from './src/rebuild-profile-
 import { handleRebuildTithi, tithiClaims } from './src/rebuild-tithi.js';
 import { getUser, createUser, updateUser, deleteUser, fetchPendingAction, fetchProfile } from './src/database.js';
 import { routeFallback } from './src/route-fallback.js';
-import { sendMessage, sendReaction, sendImage, getImageAsBase64 } from './src/whatsapp.js';
+import { sendMessage, sendButtons, sendList, sendReaction, sendImage, getImageAsBase64 } from './src/whatsapp.js';
 import { handleRebuildFood } from './src/rebuild-food.js';
 import { commitReminder, clearReminders, activeReminders, cancelSummary, confirmText, dispatchDueReminders, listRemindersText } from './src/reminders.js';
-import { DEFAULT_DIET, getWelcomeMessage, getStrictnessDetails, getStrictnessQuestion } from './src/onboarding.js';
+import { DEFAULT_DIET, getWelcomeMessage, getStrictnessDetails, getStrictnessButtons } from './src/onboarding.js';
 import { getCalendarCached, getTodayAndUpcomingEvents } from './src/calendar.js';
-import { hashPhone } from './src/utils.js';
+import { hashPhone, extractInteractiveText } from './src/utils.js';
 import { logEvent } from './src/events.js';
 // ────────────────────────────────────────────────────────────────────────────
 // Constants
@@ -28,8 +28,10 @@ const VIN_FAMILY_URL = 'https://raw.githubusercontent.com/shah434/whatsapp-relig
 const VIN_GOODBYE_URL = 'https://raw.githubusercontent.com/shah434/whatsapp-religious-friend/ad4ff7ebb697e22a7ba7abac1e0c94e4c7af3987/vin%20goodbye.png';
 const VIN_STAY_URL = 'https://raw.githubusercontent.com/shah434/whatsapp-religious-friend/403944f9447d7975e07322f8cdaca25030dc50b0/vin%20stay.png';
 
+// NOTE: 'interactive' and 'button' are NOT dropped — they're normalized to
+// text below (a button tap becomes the exact token the typed flow accepts).
 const SILENT_DROP_TYPES = new Set([
-  'reaction', 'system', 'interactive', 'button', 'unsupported', 'unknown'
+  'reaction', 'system', 'unsupported', 'unknown'
 ]);
 
 const CITY_JOURNEY_NAMES = new Set(['sunset', 'restaurant', 'city_update', 'tithi']);
@@ -141,9 +143,26 @@ export default {
       
       const phone = message.from;
       const messageId = message.id;
-      const messageType = message.type;
       const u = await hashPhone(phone);
 
+      // -- Interactive replies: normalize taps to text BEFORE any type checks.
+      // The payload id is the exact token the typed flow accepts ("1".."3",
+      // "yes", "YES"), so everything downstream — classify, pendings, guards —
+      // works unchanged. rawMessageType keeps the original for analytics
+      // (measures tap-vs-type adoption).
+      const rawMessageType = message.type;
+      let messageType = message.type;
+      let interactiveText = null;
+      if (messageType === 'interactive' || messageType === 'button') {
+        interactiveText = extractInteractiveText(message);
+        if (interactiveText) {
+          messageType = 'text';
+        } else {
+          // Interactive webhook with no usable payload — treat as noise.
+          console.log(`[interactive] no_payload mid=${u} type=${rawMessageType}`);
+          return new Response('OK', { status: 200 });
+        }
+      }
 
       if (SILENT_DROP_TYPES.has(messageType)) {
         return new Response('OK', { status: 200 });
@@ -173,7 +192,7 @@ export default {
       let isNewUser = false;
       const track = (journey) => logEvent(env, ctx, phone, {
         journey,
-        message_type: messageType,
+        message_type: rawMessageType,
         community: user?.community ?? null,
         strictness_set: user ? !!user.strictness : null,
         is_new_user: isNewUser,
@@ -235,7 +254,7 @@ export default {
         }
       }
       
-      let text = message.text?.body || message.image?.caption || '';
+      let text = interactiveText ?? (message.text?.body || message.image?.caption || '');
       const t0 = Date.now();
 
       if (messageType === 'image') {
@@ -394,11 +413,18 @@ export default {
         const rec = serializePending({ need: 'delete_confirm', intent: { journey: 'food', params: {} } });
         console.log(`[delete] setting delete_confirm rec=${rec?.slice(0,60)}`);
         await updateUser(phone, { pending_action: rec }, env);
-        await sendImage(
+        // Buttons with the meme as the image header. IDs are the exact tokens
+        // the confirm handler already checks: 'YES' deletes, anything else
+        // (including 'cancel') cancels. Typed replies keep working.
+        await sendButtons(
           phone,
-          VIN_FAMILY_URL,
-          'Are you sure you want to leave the family? Reply YES to confirm, or anything else to cancel.',
-          env
+          'Are you sure you want to leave the family? This permanently removes your account and all saved data.',
+          [
+            { id: 'YES', title: 'Yes, delete me' },
+            { id: 'cancel', title: 'Cancel' },
+          ],
+          env,
+          VIN_FAMILY_URL
         );
         return new Response('OK', { status: 200 });
       }
@@ -436,6 +462,13 @@ export default {
         track('reminder_list');
         const active = await activeReminders(phone, env);
         await sendMessage(phone, listRemindersText(active), env);
+        // One-tap cancel when there's something to cancel. id 'cancel' is the
+        // exact token the cancel handler above accepts, so tap === typed.
+        if (active.length) {
+          await sendButtons(phone, 'Tap to remove your reminders:', [
+            { id: 'cancel', title: 'Cancel reminders' },
+          ], env);
+        }
         return new Response('OK', { status: 200 });
       }
 
@@ -447,7 +480,9 @@ export default {
         const detailsPending = readPending(user.pending_action);
         if (detailsPending?.need === 'strictness') {
           track('details');
-          await sendMessage(phone, getStrictnessDetails(user.community) + '\n\n' + getStrictnessQuestion(user.community), env);
+          await sendMessage(phone, getStrictnessDetails(user.community), env);
+          const strictnessBtns = getStrictnessButtons(user.community);
+          await sendButtons(phone, strictnessBtns.body, strictnessBtns.buttons, env);
           const rec = serializePending({ need: 'strictness', intent: { journey: 'food', params: {} } });
           if (rec) await updateUser(phone, { pending_action: rec }, env);
           return new Response('OK', { status: 200 });
@@ -667,7 +702,7 @@ export default {
               // Bare upvas from inside the fast menu → ask sub-type
               const rec = serializePending({ need: 'upvas_pick', intent: rbIntent });
               await updateUser(phone, { pending_action: rec }, env);
-              await sendMessage(phone, UPVAS_MENU, env);
+              await sendButtons(phone, UPVAS_MENU_BUTTONS.body, UPVAS_MENU_BUTTONS.buttons, env);
               return new Response('OK', { status: 200 });
             } else {
               const rules = rulesFor(ft);
@@ -690,14 +725,14 @@ export default {
             if (ft === 'pachkhan_general') {
               const rec = serializePending({ need: 'fast_pick', intent: rbIntent });
               await updateUser(phone, { pending_action: rec }, env);
-              await sendMessage(phone, FAST_MENU, env);
+              await sendList(phone, FAST_MENU_LIST.body, FAST_MENU_LIST.buttonLabel, FAST_MENU_LIST.rows, env, FAST_MENU_LIST.fallbackText);
               return new Response('OK', { status: 200 });
             }
             // Bare "upvas" with no specific food → ask sub-type
             if (ft === 'upvas') {
               const rec = serializePending({ need: 'upvas_pick', intent: rbIntent });
               await updateUser(phone, { pending_action: rec }, env);
-              await sendMessage(phone, UPVAS_MENU, env);
+              await sendButtons(phone, UPVAS_MENU_BUTTONS.body, UPVAS_MENU_BUTTONS.buttons, env);
               return new Response('OK', { status: 200 });
             }
             const rules = rulesFor(ft);
