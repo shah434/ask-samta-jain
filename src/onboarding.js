@@ -98,20 +98,25 @@ Tap one below.`;
 // List-picker form of the reactive "specify your diet" nudge sent after a
 // MULTILEVEL verdict (rebuild-food.js). Uses sendList with a single
 // "Choose your diet" opener — a compact one-line reveal instead of showing
-// all 3 options up front. Body stays short; blurbs live in the sheet row
-// descriptions instead. NOTE: tapping a row echoes its title AND
-// description back into the chat as "what the user sent" (WhatsApp's own
-// list-reply rendering) — accepted trade-off for showing the blurbs where
-// the user actually picks. IDs are '1'..'3' — the exact tokens the typed
-// pending flow already parses, so a tap and a typed digit take the
-// identical code path. Descriptions share JAIN_BLURBS/BAPS_BLURBS with the
-// buttons above so wording never drifts, capped at WhatsApp's 72-char
-// list-row description limit.
+// all 3 options up front. Blurbs live in the message BODY (not the sheet row
+// descriptions): WhatsApp echoes a tapped row's title AND description back
+// into the chat as "what the user sent", so title-only rows keep that echo
+// to just the level name ("Moderate") instead of a whole paragraph. The
+// blurbs stay visible in the body — read before tapping, no extra tap needed.
+// IDs are '1'..'3' — the exact tokens the typed pending flow already parses,
+// so a tap and a typed digit take the identical code path. Blurbs share
+// JAIN_BLURBS/BAPS_BLURBS with the buttons above so wording never drifts.
 export function getDietNudgeListPicker(community) {
   const blurbs = community === 'baps' ? BAPS_BLURBS : JAIN_BLURBS;
-  const body = 'Specify your diet, so we can customize further.';
+  const body = `Specify your diet, so we can customize further.
+
+*${LABELS.strict}* — ${blurbs.strict}
+
+*${LABELS.moderate}* — ${blurbs.moderate}
+
+*${LABELS.flex}* — ${blurbs.flex}`;
   const buttonLabel = 'Choose your diet';
-  const rows = LEVELS.map(k => ({ id: String(ORDINAL[k]), title: LABELS[k], description: blurbs[k] }));
+  const rows = LEVELS.map(k => ({ id: String(ORDINAL[k]), title: LABELS[k] }));
   return { body, buttonLabel, rows };
 }
 
