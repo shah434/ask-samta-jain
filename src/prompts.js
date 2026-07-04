@@ -352,6 +352,12 @@ ingredient with the strictest cut-off, then output:
        <stricter levels> diet (reason naming the driving ingredient(s))."
        The user should learn where they actually stand before reading a single ingredient —
        never make them scroll through the whole list to find this out.
+       THE LINE ALWAYS OPENS WITH "✅ SAFE if you're" — NEVER "⚠️ UNCERTAIN if you're" or
+       "✋ NOT SAFE if you're". The opening clause describes the most-relaxed level, where the
+       product genuinely IS safe; the ⚠️/✋ symbol only belongs after the dash, on the stricter
+       levels. Do not carry the badge's own emoji/label into the threshold line's opening words.
+       WRONG: "⚠️ UNCERTAIN if you're on a Flexible diet — ⚠️ uncertain on a Strict or Moderate diet (natural flavor source unconfirmed)."
+       RIGHT: "✅ SAFE if you're on a Flexible diet — ⚠️ uncertain on a Strict or Moderate diet (natural flavor source unconfirmed)."
    (c) Every ingredient safe at all three levels → "✅ SAFE — [product name]"
    Never show ✅ SAFE if any ingredient behaves differently across levels.
 2. "*Ingredients:*" header
