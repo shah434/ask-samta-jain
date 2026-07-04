@@ -374,17 +374,18 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
     messageType === 'image' && isVerdict && !setPendingThisTurn,
     env.BOT_WA_LINK
   );
+  await sendMessage(phone, tithiFact + cleanResponse + footer, env);
 
-  // The nudge rides on the SAME message as the verdict — a tappable list
-  // (ids '1'..'3' = the typed tokens, so a tap resolves through the exact
-  // same pending path as a typed digit) — rather than a separate follow-up
-  // message, so there's no second "close" for the user to read past.
+  // The nudge is a SEPARATE, short message — never appended to the verdict.
+  // WhatsApp caps interactive message bodies at 1024 chars, and label-scan
+  // verdicts (full ingredient lists) routinely blow past that; bundling the
+  // picker into that body made sendList fail silently and fall back to a
+  // plain numbered list. Kept short here, it always stays well under the cap.
+  // ids '1'..'3' = the typed tokens, so a tap resolves through the exact same
+  // pending path as a typed digit.
   if (setPendingThisTurn) {
-    const nudge = '\n\nSpecify your diet, so we can customize further.';
     const rows = getStrictnessRows(user.community);
-    await sendList(phone, tithiFact + cleanResponse + footer + nudge, 'Choose your diet', rows, env);
-  } else {
-    await sendMessage(phone, tithiFact + cleanResponse + footer, env);
+    await sendList(phone, 'Specify your diet, so we can customize further.', 'Choose your diet', rows, env);
   }
 
   // -- Food follow-up pending ------------------------------------------------
