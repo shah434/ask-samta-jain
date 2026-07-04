@@ -279,6 +279,24 @@ export function classify(message, hasImage = false) {
     }
   }
 
+  // 5d. NAVKARSI TIME — asking for the CLOCK TIME Navkarsi ends
+  //     ("what time is my Navkarsi today?", "when does navkarsi end?"),
+  //     as opposed to the general rules (that's step 9's pachkhan journey).
+  //     Routes into the sunset journey (same city-resolution core) with
+  //     sun_kind='navkarsi' so rebuild-sunset.js can answer it
+  //     deterministically from sunrise — no Claude call needed.
+  const RE_NAVKARSI_TIME_ASK = /\bnavkarsi\b/i;
+  const RE_TIME_ASK = /\b(time|when|ends?|cutoff|until)\b/i;
+  if (RE_NAVKARSI_TIME_ASK.test(lower) && RE_TIME_ASK.test(lower)) {
+    intent.journey = 'sunset';
+    intent.params.sun_kind = 'navkarsi';
+    if (/\btomorrow\b/i.test(lower)) intent.params.sun_date = 'tomorrow';
+    const city = extractCityRaw(text);
+    if (city) intent.params.city_raw = city;
+    intent.prompt_blocks = ['calendar'];
+    return intent;
+  }
+
   // 6. SUNSET / SUNRISE — strong, unambiguous signal.
   if (isSunset) {
     intent.journey = 'sunset';
