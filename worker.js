@@ -16,7 +16,7 @@ import { routeFallback } from './src/route-fallback.js';
 import { sendMessage, sendButtons, sendList, sendReaction, sendImage, getImageAsBase64 } from './src/whatsapp.js';
 import { handleRebuildFood } from './src/rebuild-food.js';
 import { commitReminder, clearReminders, activeReminders, cancelSummary, confirmText, dispatchDueReminders, listRemindersText } from './src/reminders.js';
-import { DEFAULT_DIET, getWelcomeMessage, getStrictnessDetails } from './src/onboarding.js';
+import { DEFAULT_DIET, getWelcomeMessage, getCapabilitiesMenu, getStrictnessDetails } from './src/onboarding.js';
 import { getCalendarCached, getTodayAndUpcomingEvents } from './src/calendar.js';
 import { hashPhone, extractInteractiveText } from './src/utils.js';
 import { logEvent } from './src/events.js';
@@ -44,9 +44,18 @@ function isBareGreeting(text) {
   if (/^(hi|hello|hey|hola|namaste|jai jinendra)\b\s*[!.?]?$/i.test(t)) return true;
   // Greeting + bot name ("Hi Samta!", "Hello Samta")
   if (/^(hi|hello|hey|hola|namaste)\s+samta\b[!.?]*$/i.test(t)) return true;
-  // Capability questions ("what can you help with?", "Hi Samta, what can you do?")
-  if (/\b(what can you (help|do)|what do you do|how can you help|what are you( able to)? (do|help))\b/i.test(t)) return true;
+  // Capability questions ("what can you help with?", "what ELSE can you do?",
+  // "what more can you help with?", "Hi Samta, what can you do?")
+  if (/\bwhat (?:else |more )?can you (?:help|do)\b|\bwhat (?:else )?do you do\b|\bhow (?:else )?can you help\b|\bwhat are you( able to)? (?:do|help)\b/i.test(t)) return true;
   return false;
+}
+
+// A bare help / menu ask → show the capabilities picker. Anchored (^…$) so a
+// real question that merely CONTAINS "help" ("can you help me check onion?")
+// is NOT swallowed — it falls through and gets answered normally.
+function isHelpRequest(text) {
+  const t = (text || '').trim().toLowerCase().replace(/[!.?]+$/, '').trim();
+  return /^(help|help me|pls help|please help|i need help|need help|can you help( me)?|menu|options|show( me)?( the)? (menu|options))$/.test(t);
 }
 
 function defaultTimezoneFromPhone(phone) {
@@ -361,10 +370,11 @@ export default {
           community: DEFAULT_DIET,
           timezone: defaultTimezoneFromPhone(phone)
         }, env);
-        await sendMessage(phone, getWelcomeMessage(), env);
+        const menu = getCapabilitiesMenu();
+        await sendList(phone, menu.body, menu.buttonLabel, menu.rows, env, getWelcomeMessage());
 
         const isJustGreeting = messageType === 'text' && (
-          isBareGreeting(text) || text.trim().toLowerCase() === 'help'
+          isBareGreeting(text) || isHelpRequest(text)
         );
         if (isJustGreeting) {
           track('greeting');
@@ -429,10 +439,11 @@ export default {
         return new Response('OK', { status: 200 });
       }
 
-      // -- "help" keyword ----------------------------------------------------
-      if (messageType === 'text' && text.trim().toLowerCase() === 'help') {
+      // -- help / menu request → capabilities picker -------------------------
+      if (messageType === 'text' && isHelpRequest(text)) {
         track('help');
-        await sendMessage(phone, getWelcomeMessage(), env);
+        const menu = getCapabilitiesMenu();
+        await sendList(phone, menu.body, menu.buttonLabel, menu.rows, env, getWelcomeMessage());
         return new Response('OK', { status: 200 });
       }
 
@@ -490,7 +501,8 @@ export default {
       // -- Bare greeting → show welcome --------------------------------------
       if (messageType === 'text' && isBareGreeting(text)) {
         track('greeting');
-        await sendMessage(phone, getWelcomeMessage(), env);
+        const menu = getCapabilitiesMenu();
+        await sendList(phone, menu.body, menu.buttonLabel, menu.rows, env, getWelcomeMessage());
         return new Response('OK', { status: 200 });
       }
 

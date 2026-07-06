@@ -56,8 +56,11 @@ export function buildHistoryMessages(user) {
 // Builds the fields object to pass to updateUser for history rotation.
 // Call after every Claude response so all journeys save history.
 export function buildHistoryUpdate(user, question, answer) {
-  const q = (question || '').slice(0, 500);
-  const a = (answer || '').slice(0, 500);
+  // stripLoneSurrogates AFTER the slice: truncating at 500 chars can cut through
+  // an emoji's surrogate pair, and the leftover lone surrogate would later break
+  // the Claude request JSON when this history is replayed.
+  const q = stripLoneSurrogates((question || '').slice(0, 500));
+  const a = stripLoneSurrogates((answer || '').slice(0, 500));
   return {
     history_1_q: q,
     history_1_a: a,
@@ -71,6 +74,15 @@ export function buildHistoryUpdate(user, question, answer) {
 
 export function stripTags(text) {
   return (text || '').replace(/<[^>]*>/g, '').trim();
+}
+
+// Remove unpaired UTF-16 surrogates. A .slice() through an emoji (a surrogate
+// pair like 🙏🏾) leaves a lone surrogate; JSON.stringify escapes it to \udXXX
+// and the Claude API rejects the body with "no low surrogate in string" (400).
+// Strip both a lone high surrogate not followed by a low one, and a lone low
+// surrogate not preceded by a high one.
+export function stripLoneSurrogates(text) {
+  return (text || '').replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '');
 }
 
 // Short stable hash for phone numbers — the ONLY identifier that may appear in

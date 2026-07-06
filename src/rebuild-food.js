@@ -366,6 +366,19 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
       || "Let me know what you'd like to check 🙏🏾";
   }
 
+  // Same dedup as rebuild-tithi: on a tithi day we prepend tithiFact ("Today is
+  // <X>") to the send below. Claude sometimes restates it ("Yes, today is
+  // Pancham 🙏🏾") despite the prompt forbidding it — strip a leading
+  // restatement of THIS tithi so it doesn't appear twice. Trailing char class
+  // is emoji/punct only, so it can't eat a verdict or same-line content.
+  if (tithiFact) {
+    const esc = m[1].trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    cleanResponse = cleanResponse.replace(
+      new RegExp(`^\\s*(?:yes|yeah|yep|yup)?[\\s,.!]*today is ${esc}[^\\w\\n]*(?:\\n+|$)`, 'i'),
+      ''
+    ).trim();
+  }
+
   // -- Strictness nudge -------------------------------------------------------
   // Nudge the unset user to specify their diet ONLY when this answer was
   // level-dependent — Claude signals that with the MULTILEVEL marker (a food/
@@ -418,7 +431,12 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
     messageType === 'image' && isVerdict && !setPendingThisTurn,
     env.BOT_WA_LINK
   );
-  await sendMessage(phone, tithiFact + cleanResponse + footer, env);
+  // Prepend the "Today is <tithi>" reminder ONLY to actual food verdicts —
+  // that's where knowing it's a fast day matters. Bolting it onto chit-chat,
+  // "what can you do", or "send a clearer photo" replies (which fall through to
+  // this catch-all) is just noise. Same isVerdict gate the footer already uses.
+  const tithiPrefix = isVerdict ? tithiFact : '';
+  await sendMessage(phone, tithiPrefix + cleanResponse + footer, env);
 
   // The nudge is a SEPARATE, short message — never appended to the verdict.
   // WhatsApp caps interactive message bodies at 1024 chars, and label-scan

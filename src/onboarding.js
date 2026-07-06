@@ -23,6 +23,41 @@ You can also ask:
 Just type in your own words!`;
 }
 
+// Capabilities welcome — a MIX, shown on a new user's first message, on "help",
+// on a bare greeting, and on "what can you do?" questions (all three welcome
+// triggers). The two free-text actions that need the user to supply content —
+// label scan and food/swap questions — are taught as EXAMPLES in the body, so
+// the user just types/sends and hits the normal food journey (no dead-end
+// "signpost" tap, no Claude-routing guesswork). The one-shot/deterministic
+// actions (tithi, sunrise, sunset, pachkhan, restaurant) are tappable rows.
+//
+// Each row's `id` is the clean phrase the app actually receives and routes on —
+// verified to classify to the intended journey, so the current logic is
+// untouched. WhatsApp shows the bold title + the question underneath as the
+// sent message; only the id reaches routing. getWelcomeMessage() is the
+// plain-text fallback if the interactive send fails.
+export function getCapabilitiesMenu() {
+  const body = `Hello 🙏🏾 I'm Samta — your daily Jain helper. You can chat with me like a friend.
+
+📸 Try this: send a photo of any food label and I'll check every ingredient.
+
+You can also ask me to:
+• Swap ingredients — onion, garlic, gelatin & more
+• Check medicines — if they are vegetarian
+• Check tithi, sunset & pachkhan times
+
+Just type what you need or tap below 👇`;
+  const buttonLabel = 'See what else to ask';
+  const rows = [
+    { id: 'is today tithi',                              title: '📅 Tithi',              description: 'Is today tithi?' },
+    { id: 'What time is sunrise',                        title: '🌅 Sunrise',            description: 'What time is sunrise today?' },
+    { id: 'What time is sunset',                         title: '🌇 Sunset',             description: 'What time is sunset today?' },
+    { id: 'Can you give me pachkhan?',                   title: '🕐 Pachkhan',           description: 'Can you give me pachkhan?' },
+    { id: 'What veg friendly restaurants are close by?', title: '🍴 Restaurants nearby', description: 'What veg-friendly restaurants are close by?' },
+  ];
+  return { body, buttonLabel, rows };
+}
+
 export function getStrictnessDetails(community) {
   if (community === 'baps') {
     return `Here's what each level means for BAPS:

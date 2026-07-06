@@ -67,6 +67,27 @@ async function answerTithi(phone, user, place, intent, env) {
   const m = calendarData.match(/TODAY_IS_TITHI:\s*true[\s\S]*?TODAY_TITHI_NAME:\s*(.+)/i);
   const tithiFact = (!askingAboutTomorrow && m) ? `Today is ${m[1].trim()} 🙏🏾\n\n` : '';
 
+  // The prompt tells Claude never to restate "Today is <tithi>" (that fact is
+  // prepended separately), but it sometimes does anyway ("Yes, today is
+  // Pancham 🙏🏾") — a duplicate once tithiFact is prepended. Strip a leading
+  // restatement of THIS tithi: optional affirmative + "today is <Name>" +
+  // trailing emoji/punctuation only (the [^\w\n]* stops at real words, so a
+  // same-line practice like "Today is X — one meal…" is never eaten).
+  if (tithiFact) {
+    const esc = m[1].trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    response = response.replace(
+      new RegExp(`^\\s*(?:yes|yeah|yep|yup)?[\\s,.!]*today is ${esc}[^\\w\\n]*(?:\\n+|$)`, 'i'),
+      ''
+    ).trim();
+  }
+
+  // On a tithi day we replace the prose "Which pachkhan are you observing?"
+  // nudge (which the prompt tells Claude to add) with a tappable button below —
+  // strip the trailing prose question so we don't show both.
+  if (todayIsTithi) {
+    response = response.replace(/\s*Which pachkhan\b[\s\S]*$/i, '').trim();
+  }
+
   // Tithi reminder offer: tomorrow is a tithi + before 7:30 PM → offer 8:30 PM tonight
   const tithiOffer = computeTithiReminderOffer({ calendarEvents, timezone: place.timezone });
   if (tithiOffer) tithiOffer.city = user.city || place.name || '';
@@ -93,6 +114,12 @@ async function answerTithi(phone, user, place, intent, env) {
     : tithiFact + response;
 
   await sendMessage(phone, tithiFact + response, env);
+  // Tithi day → offer exact fasting guidance as a tappable button (replaces the
+  // old prose "which pachkhan?" question). The id is a phrase that routes to the
+  // pachkhan/fast menu exactly as a typed "give me pachkhan" would.
+  if (todayIsTithi) {
+    await sendButtons(phone, 'Observing a fast today?', [{ id: 'Can you give me pachkhan?', title: 'Get pachkhan' }], env);
+  }
   if (tithiOffer) {
     const ob = offerButton(tithiOffer);
     await sendButtons(phone, ob.body, ob.buttons, env);

@@ -3,6 +3,8 @@
 // Uses prompt caching for cost reduction
 // ============================================
 
+import { stripLoneSurrogates } from './utils.js';
+
 // Single source of truth for the model and its pricing. If MODEL_ID changes,
 // update PRICES to match the new model's rates.
 export const MODEL_ID = 'claude-haiku-4-5-20251001';
@@ -32,6 +34,22 @@ export const CLAUDE_UNAVAILABLE =
 // flow through verdict correction or be saved as if Claude said it.
 export async function callClaude(messages, system, env, maxTokens = 250, ctx = null) {
   try {
+    // Defensive: strip lone UTF-16 surrogates from every string we send. A
+    // truncated emoji anywhere (history, search snippets, a caption) leaves a
+    // lone surrogate that the API rejects with 400 "no low surrogate in string".
+    const safeMessages = messages.map(m => {
+      if (typeof m.content === 'string') return { ...m, content: stripLoneSurrogates(m.content) };
+      if (Array.isArray(m.content)) return {
+        ...m,
+        content: m.content.map(b =>
+          (b && b.type === 'text' && typeof b.text === 'string') ? { ...b, text: stripLoneSurrogates(b.text) } : b),
+      };
+      return m;
+    });
+    const safeSystem = Array.isArray(system)
+      ? system.map(b => (b && typeof b.text === 'string') ? { ...b, text: stripLoneSurrogates(b.text) } : b)
+      : (typeof system === 'string' ? stripLoneSurrogates(system) : system);
+
     const res = await fetch(
       'https://api.anthropic.com/v1/messages',
       {
@@ -44,8 +62,8 @@ export async function callClaude(messages, system, env, maxTokens = 250, ctx = n
         body: JSON.stringify({
           model: MODEL_ID,
           max_tokens: maxTokens,
-          system,
-          messages
+          system: safeSystem,
+          messages: safeMessages
         })
       }
     );

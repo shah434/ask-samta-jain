@@ -18,7 +18,7 @@ describe('computeNavkarsiTime', () => {
 describe('formatPachkhanBlock', () => {
   it('is a Navkarsi-only line, visually separate from the reply above', () => {
     const block = formatPachkhanBlock(computeNavkarsiTime(sunInfo));
-    expect(block).toBe('\n\n*Navkarsi ends:* 06:48 AM');
+    expect(block).toBe('\n\nNavkarsi ends: 06:48 AM');
   });
 });
 

@@ -3,8 +3,9 @@
 // (fetch is stubbed — no network).
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { extractInteractiveText } from '../src/utils.js';
-import { getStrictnessButtons, getDietNudgeListPicker } from '../src/onboarding.js';
+import { getStrictnessButtons, getDietNudgeListPicker, getCapabilitiesMenu } from '../src/onboarding.js';
 import { sendButtons } from '../src/whatsapp.js';
+import { classify } from '../src/classify.js';
 
 describe('extractInteractiveText — taps become typed tokens', () => {
   it('button tap → its payload id', () => {
@@ -66,6 +67,49 @@ describe('getDietNudgeListPicker — ids match the typed tokens, descriptions fi
       expect(body).toContain('Specify your diet');
     });
   }
+});
+
+describe('getCapabilitiesMenu — shape + every row id still routes to its journey', () => {
+  const { body, buttonLabel, rows } = getCapabilitiesMenu();
+
+  it('fits WhatsApp list limits (<=10 rows, title <=24, desc <=72, button <=20)', () => {
+    expect(rows.length).toBeLessThanOrEqual(10);
+    expect(buttonLabel.length).toBeLessThanOrEqual(20);
+    expect(body.length).toBeLessThanOrEqual(1024);
+    expect(body.length).toBeGreaterThan(0);
+    for (const r of rows) {
+      expect(r.title.length).toBeLessThanOrEqual(24);
+      expect(r.description.length).toBeLessThanOrEqual(72);
+      expect(r.id.length).toBeGreaterThan(0);
+    }
+  });
+
+  // The whole design hinges on each row id being a phrase the typed flow
+  // already routes on — a tap becomes that text upstream. If someone edits an
+  // id to something that stops routing, this fails.
+  // Only the deterministic, one-shot journeys are tappable rows now (the
+  // free-text actions live as examples in the body). Each row id is the exact
+  // clean phrase the app receives — it MUST classify to the intended journey
+  // so the current routing logic handles it unchanged. Edit an id and this fails.
+  const expectedJourney = {
+    'is today tithi': 'tithi',
+    'What time is sunrise': 'sunset',
+    'What time is sunset': 'sunset',
+    'Can you give me pachkhan?': 'pachkhan',
+    'What veg friendly restaurants are close by?': 'restaurant',
+  };
+
+  it('every row id classifies to the intended journey', () => {
+    expect(rows.map(r => r.id)).toEqual(Object.keys(expectedJourney));
+    for (const r of rows) {
+      expect(classify(r.id).journey).toBe(expectedJourney[r.id]);
+    }
+  });
+
+  it('body teaches the label-scan magic moment and free-text entry', () => {
+    expect(body.toLowerCase()).toContain('photo');
+    expect(body.toLowerCase()).toContain('type what you need');
+  });
 });
 
 describe('sendButtons', () => {

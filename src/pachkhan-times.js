@@ -29,7 +29,7 @@ export function computeNavkarsiTime(sunInfo) {
 
 /** Block appended to sunrise replies only. */
 export function formatPachkhanBlock(navkarsiTime) {
-  return `\n\n*Navkarsi ends:* ${navkarsiTime}`;
+  return `\n\nNavkarsi ends: ${navkarsiTime}`;
 }
 
 /** Short direct answer for a standalone "what time is my Navkarsi?" ask. */
