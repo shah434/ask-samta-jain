@@ -10,7 +10,7 @@ crons = ["0 0 * * *", "*/15 * * * *"]
 
 [[kv_namespaces]]
 binding = "KV"
-id = "2852615bc61a4b0b9f6528c4fced5c81"
+id = "1015c2c0d02c429aaa691da58452cef8"
 
 [observability]
 enabled = true
@@ -23,4 +23,7 @@ name = "greenbite-staging"
 
 [[env.staging.kv_namespaces]]
 binding = "KV"
-id = "b7ce005ab1b848bf99d7430dc91a7111"
+id = "051b5c11783c49c9a26d338aad6c056a"
+
+[env.staging.triggers]
+crons = []
