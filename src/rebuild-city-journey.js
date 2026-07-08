@@ -18,11 +18,18 @@
 // touches the old flags, never replays raw text.
 // ============================================
 
-import { resolveLocation, formatCandidatePicker } from './resolveLocation.js';
+import { resolveLocation, formatCandidateList } from './resolveLocation.js';
 import { reverseGeocode } from './reverseGeocode.js';
 import { serializePending, readPending } from './pending.js';
-import { sendMessage } from './whatsapp.js';
+import { sendMessage, sendList, sendLocationRequest } from './whatsapp.js';
 import { updateUser, invalidateUserKV } from './database.js';
+
+// Send the ambiguous-city candidates as a tappable list (row ids '1'..'4' =
+// the tokens the city_pick pending accepts); falls back to numbered text.
+async function sendCityPicker(phone, cityRaw, candidates, env) {
+  const { body, buttonLabel, rows, fallbackText } = formatCandidateList(cityRaw, candidates);
+  await sendList(phone, body, buttonLabel, rows, env, fallbackText);
+}
 
 // Does the new path own this turn for the given journey name?
 //
@@ -226,7 +233,7 @@ export async function handleCityJourney(phone, text, user, intent, env, journey)
           const rec = serializePending({ need: 'city_pick', intent: pending.intent, choices: res.candidates });
           await updateUser(phone, { pending_action: rec }, env);
           user.pending_action = rec;
-          await sendMessage(phone, formatCandidatePicker(reply, res.candidates), env);
+          await sendCityPicker(phone, reply, res.candidates, env);
           return true;
         }
       }
@@ -250,7 +257,7 @@ export async function handleCityJourney(phone, text, user, intent, env, journey)
       const rec = serializePending({ need: 'city_pick', intent: pending.intent, choices: res.candidates });
       await updateUser(phone, { pending_action: rec }, env);
       user.pending_action = rec;
-      await sendMessage(phone, formatCandidatePicker(reply, res.candidates), env);
+      await sendCityPicker(phone, reply, res.candidates, env);
       return true;
     }
     if (res.status === 'error') {
@@ -279,7 +286,7 @@ export async function handleCityJourney(phone, text, user, intent, env, journey)
       const rec = serializePending({ need: 'city_pick', intent, choices: res.candidates });
       await updateUser(phone, { pending_action: rec }, env);
       user.pending_action = rec;
-      await sendMessage(phone, formatCandidatePicker(cityRaw, res.candidates), env);
+      await sendCityPicker(phone, cityRaw, res.candidates, env);
       return true;
     }
     // missing/error → fall through to saved-city / ask
@@ -303,10 +310,13 @@ export async function handleCityJourney(phone, text, user, intent, env, journey)
     return true;
   }
 
-  // Nothing usable → store pending(need:city, intent) and ask.
+  // Nothing usable → store pending(need:city, intent) and ask. The ask goes
+  // out as a native location-request message: a "Send location" button that
+  // opens WhatsApp's share UI directly. Typed city names still work — the
+  // pending resume path handles both a pin and text.
   const rec = serializePending({ need: 'city', intent });
   await updateUser(phone, { pending_action: rec }, env);
   user.pending_action = rec;
-  await sendMessage(phone, journey.askCityPrompt, env);
+  await sendLocationRequest(phone, journey.askCityPrompt, env);
   return true;
 }

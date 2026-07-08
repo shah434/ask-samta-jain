@@ -20,7 +20,14 @@
       "Bash(find /usr /opt/homebrew ~/.nvm ~/.volta -name \"node\" -type f 2>/dev/null | head -5)",
       "Bash(zsh -l -c \"which node && node --version && cd \\\\\"/Users/parth/Desktop/Samta Agent/Code\\\\\" && npm test 2>&1\")",
       "Bash(npx wrangler *)",
-      "Bash(npx vitest *)"
+      "Bash(npx vitest *)",
+      "Skill(impeccable)",
+      "Skill(impeccable:*)",
+      "Bash(node /Users/parth/.claude/skills/impeccable/scripts/context.mjs)",
+      "mcp__Claude_Preview__preview_start",
+      "mcp__visualize__show_widget",
+      "Skill(claude-api)",
+      "Skill(claude-api:*)"
     ]
   }
 }

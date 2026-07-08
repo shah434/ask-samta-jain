@@ -2,14 +2,14 @@
 // This is the default journey — everything that isn't claimed by another handler.
 
 import { formatEventsForClaude } from './calendar.js';
-import { callClaude } from './claude.js';
-import { sendMessage } from './whatsapp.js';
+import { callClaude, CLAUDE_UNAVAILABLE } from './claude.js';
+import { sendMessage, sendList } from './whatsapp.js';
 import { updateUser } from './database.js';
-import { buildSystemPrompt, buildHistoryMessages, buildHistoryUpdate, stripTags, stripLevelMenu, stripLeadingFalseVerdict } from './utils.js';
+import { buildSystemPrompt, buildHistoryMessages, buildHistoryUpdate, stripTags, stripLevelMenu, stripLeadingFalseVerdict, verdictFooter } from './utils.js';
 import { searchProductIngredients } from './search.js';
-import { serializePending, readPending } from './pending.js';
-import { getStrictnessQuestion } from './onboarding.js';
-import { labelFor, ORDINAL, LEVELS, shouldAskStrictness } from './strictness.js';
+import { serializePending } from './pending.js';
+import { getDietNudgeListPicker } from './onboarding.js';
+import { labelFor, ORDINAL, LEVELS, shouldAskStrictness, gatedViolationInLine } from './strictness.js';
 
 const TITHI_CLAIM_PATTERNS = [
   /\btoday\s+is\s+(a\s+)?(?:beej|bij|chaturdashi|chaumasi|paryushan(?:a)?|ekadashi|atthai|attham|chhath|punam|ashtami|nom|amavasya|purnima|fast day|tithi)\b/i,
@@ -18,8 +18,13 @@ const TITHI_CLAIM_PATTERNS = [
   /\btoday\s+is\s+a\s+fast(?:ing)?\s+day\b/i,
 ];
 
+// Bare greeting ONLY — anchored at both ends so a real question that happens
+// to open with "Hello" ("Hello can I eat potato?") still counts as a genuine
+// food ask and doesn't suppress the strictness question. True bare greetings
+// never reach this handler anyway (worker.js's isBareGreeting intercepts them
+// earlier), so this is a backstop, not the primary guard.
 function isLikelyGreeting(text) {
-  return /^(hi|hello|hey|jai jinendra|namaste|hola)\b/i.test((text || '').trim());
+  return /^(hi|hello|hey|jai jinendra|namaste|hola)\b\s*[!.?]?$/i.test((text || '').trim());
 }
 
 // context = { messageType, imagePromise, calendarEvents, t0, ctx }
@@ -75,6 +80,12 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
       }], system, env, 600, ctx);
       console.log(`[perf] claude_done=${Date.now() - t0}ms`);
 
+      // API failure — apologise and stop. No history write, no strictness ask.
+      if (firstReply === null) {
+        await sendMessage(phone, CLAUDE_UNAVAILABLE, env);
+        return true;
+      }
+
       // Fallback: Claude sometimes ignores the PRODUCT: format and writes a
       // conversational response instead. If it mentions it can't read the ingredient
       // list but named the product, extract the name and continue as Branch B.
@@ -96,11 +107,11 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
               { type: 'text', text: 'What product is shown in this image? Reply in exactly this format and nothing else:\nPRODUCT: [full product name and brand]' }
             ]
           }], system, env, 30, ctx);
-          if (retryReply.trim().toUpperCase().startsWith('PRODUCT:')) {
+          if (retryReply && retryReply.trim().toUpperCase().startsWith('PRODUCT:')) {
             resolvedFirstReply = retryReply.trim();
             console.log(`[image] name_extract_retry success="${retryReply.trim()}"`);
           } else {
-            console.log(`[image] name_extract_retry failed response="${retryReply.trim()}" latency=${Date.now() - t0}ms`);
+            console.log(`[image] name_extract_retry failed response="${(retryReply || '').trim()}" latency=${Date.now() - t0}ms`);
             await sendMessage(phone, `I can see the front of the package but not the ingredient list. Can you send a photo of the back label? 🙏🏾`, env);
             return true;
           }
@@ -155,6 +166,12 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
     console.log(`[perf] claude_done=${Date.now() - t0}ms`);
   }
 
+  // API failure — apologise and stop. No verdict correction, no history write.
+  if (response === null) {
+    await sendMessage(phone, CLAUDE_UNAVAILABLE, env);
+    return true;
+  }
+
   // MULTILEVEL marker: the prompt emits this for an unset user when the verdict
   // is level-dependent. Detect before stripping — it drives the reactive ask.
   const multiLevelVerdict = /MULTILEVEL:\s*true/i.test(response);
@@ -189,11 +206,7 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   // present. Claude sometimes picks UNCERTAIN when an uncertain ingredient
   // (natural flavors) co-exists with an always-banned one (gelatin), letting the
   // uncertain item "win" the header. Always-banned beats uncertain — upgrade.
-  if (/^⚠️\s*UNCERTAIN/i.test(cleanResponse.trimStart()) && /^✗/m.test(cleanResponse)) {
-    cleanResponse = cleanResponse.replace(/^⚠️\s*UNCERTAIN/, '✋ NOT SAFE');
-    console.log('[verdict] upgraded UNCERTAIN→NOT SAFE: always-banned ✗ ingredient present');
-  }
-
+  //
   // Gap 1: ✅ SAFE header + ✗ ingredient line (unset user) → must be NOT SAFE.
   // The hasSafeVerdict block below covers set users; unset users were unguarded.
   // ✗ at line-start is exclusively a label-scan ingredient marker — no false-positive risk.
@@ -201,13 +214,29 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   // Gap 2: ✅ SAFE header + ⚠️ ingredient line (unset user) → must be UNCERTAIN.
   // ⚠️ appears in general responses too (warnings, notes), so this guard requires the
   // *Ingredients:* header to confirm we're actually in a label scan format.
-  if (!user.strictness && /^✅\s*SAFE/i.test(cleanResponse.trimStart())) {
-    if (/^✗/m.test(cleanResponse)) {
-      cleanResponse = cleanResponse.replace(/^✅\s*SAFE/, '✋ NOT SAFE');
-      console.log('[verdict] upgraded SAFE→NOT SAFE (unset): ✗ ingredient present');
-    } else if (/^\*Ingredients:\*\s*$/m.test(cleanResponse) && /^⚠️/m.test(cleanResponse)) {
-      cleanResponse = cleanResponse.replace(/^✅\s*SAFE/, '⚠️ UNCERTAIN');
-      console.log('[verdict] upgraded SAFE→UNCERTAIN (unset): ⚠️ ingredient in label scan');
+  //
+  // NONE of these apply when multiLevelVerdict is true: that means Claude already
+  // gave the merged threshold line ("✅ SAFE if you're on a Flexible diet — ⚠️
+  // uncertain on a Strict or Moderate diet..."), which correctly encodes SAFE at
+  // the loosest level and uncertain/not-permitted at stricter ones in one line.
+  // Blindly swapping "✅ SAFE" for "⚠️ UNCERTAIN" there mangled a CORRECT response
+  // into "⚠️ UNCERTAIN if you're on a Flexible diet — ⚠️ uncertain on a Strict or
+  // Moderate diet..." — these guards predate the merged-line format and were only
+  // ever meant for the standalone all-or-nothing badges (case a/c, no marker).
+  if (!multiLevelVerdict) {
+    if (/^⚠️\s*UNCERTAIN/i.test(cleanResponse.trimStart()) && /^✗/m.test(cleanResponse)) {
+      cleanResponse = cleanResponse.replace(/^⚠️\s*UNCERTAIN/, '✋ NOT SAFE');
+      console.log('[verdict] upgraded UNCERTAIN→NOT SAFE: always-banned ✗ ingredient present');
+    }
+
+    if (!user.strictness && /^✅\s*SAFE/i.test(cleanResponse.trimStart())) {
+      if (/^✗/m.test(cleanResponse)) {
+        cleanResponse = cleanResponse.replace(/^✅\s*SAFE/, '✋ NOT SAFE');
+        console.log('[verdict] upgraded SAFE→NOT SAFE (unset): ✗ ingredient present');
+      } else if (/^\*Ingredients:\*\s*$/m.test(cleanResponse) && /^⚠️/m.test(cleanResponse)) {
+        cleanResponse = cleanResponse.replace(/^✅\s*SAFE/, '⚠️ UNCERTAIN');
+        console.log('[verdict] upgraded SAFE→UNCERTAIN (unset): ⚠️ ingredient in label scan');
+      }
     }
   }
 
@@ -238,6 +267,35 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
     cleanResponse = cleanResponse.replace(
       /^✓([^\n]*\bnot permitted at\b[^\n]*)$/gm, '✗$1'
     );
+
+    // Gated-ingredient backstop: a Flexible-only food (or its starch/flour/
+    // powder derivative) marked ✓/allowed for a user BELOW Flexible means
+    // Claude dropped the DERIVATIVES RULE — e.g. "✓ Potato starch — permitted
+    // at Moderate" for a Moderate user (potato starch = potato = Flexible only).
+    // The guards below miss it (the ✓ line is self-consistently wrong: a
+    // POSITIVE "permitted at <their level>" claim, no ✗, no "not permitted").
+    // Assert the threshold from the table: flip the offending line to ✗ with
+    // the real status. The Case 2 check right after then downgrades the header.
+    const userOrd = ORDINAL[lvl];
+    let gatedViolation = false;
+    if (userOrd < 3) {
+      cleanResponse = cleanResponse.split('\n').map(line => {
+        const food = gatedViolationInLine(line, userOrd);
+        if (!food) return line;
+        gatedViolation = true;
+        return line
+          .replace(/^✓/, '✗')
+          .replace(/\s+[—–-]\s+.*$/, ` — ${food}, not permitted at ${labelFor(lvl)}`);
+      }).join('\n');
+      if (gatedViolation) {
+        console.log(`[verdict] gated_ingredient flip strictness=${lvl}`);
+        // Drop a trailing all-clear/"Enjoy" line — it contradicts the ✗ we
+        // just wrote and the NOT SAFE header Case 2 is about to set.
+        cleanResponse = cleanResponse
+          .replace(/\n[^\n]*\b(?:enjoy|all (?:good|clear|dairy)[^\n]*|safe (?:at|for) (?:you|your)[^\n]*)\b[^\n]*$/i, '')
+          .trim();
+      }
+    }
 
     // Case 2: Claude pre-decided ✅ SAFE but correctly flagged an ingredient below.
     const hasSafeVerdict = /^✅\s*SAFE/i.test(cleanResponse.trimStart());
@@ -278,8 +336,11 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   }
 
   // Strip self-correction blocks: Claude writes "Wait — [reason]\n\n[full corrected response]".
-  // Keep only the corrected version after the "Wait" paragraph.
-  const waitMatch = cleanResponse.match(/\nWait[—–\-][^\n]*\n\n((?:✋|✅|⚠️)[\s\S]+)/i);
+  // Keep only the corrected version after the "Wait" paragraph. Punctuation
+  // right after "Wait" is REQUIRED ("Wait —", "Wait,", "Wait:") so legit
+  // fasting text like "Wait until sunset..." or "Wait 48 minutes after
+  // sunrise..." can never trigger the stripper and chop a real verdict.
+  const waitMatch = cleanResponse.match(/\n\s*Wait\s*[—–\-,.:][^\n]*\n+((?:✋|✅|⚠️)[\s\S]+)/i);
   if (waitMatch) {
     cleanResponse = waitMatch[1].trim();
     console.log('[response] stripped self-correction block');
@@ -305,51 +366,100 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
       || "Let me know what you'd like to check 🙏🏾";
   }
 
-  // -- Strictness ask --------------------------------------------------------
-  // Ask the unset user their level ONLY when this answer was level-dependent —
-  // Claude signals that with the MULTILEVEL marker (a food/label/medicine
-  // verdict that changes with level). Safe-at-all-levels and never-permitted
-  // answers carry no marker, so casual chatter ("thanks", "who are you") that
-  // falls through classify's default `general` bucket never triggers an ask.
-  //
-  // A persistent per-user counter (strictness_ask_count) caps total asks at
-  // STRICTNESS_ASK_MAX, so we stop nagging even across many sessions. The
-  // transient strictness pending only blocks a double-ask while one is open.
+  // Same dedup as rebuild-tithi: on a tithi day we prepend tithiFact ("Today is
+  // <X>") to the send below. Claude sometimes restates it ("Yes, today is
+  // Pancham 🙏🏾") despite the prompt forbidding it — strip a leading
+  // restatement of THIS tithi so it doesn't appear twice. Trailing char class
+  // is emoji/punct only, so it can't eat a verdict or same-line content.
+  if (tithiFact) {
+    const esc = m[1].trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    cleanResponse = cleanResponse.replace(
+      new RegExp(`^\\s*(?:yes|yeah|yep|yup)?[\\s,.!]*today is ${esc}[^\\w\\n]*(?:\\n+|$)`, 'i'),
+      ''
+    ).trim();
+  }
+
+  // -- Strictness nudge -------------------------------------------------------
+  // Nudge the unset user to specify their diet ONLY when this answer was
+  // level-dependent — Claude signals that with the MULTILEVEL marker (a food/
+  // label/medicine verdict that changes with level). Safe-at-all-levels and
+  // never-permitted answers carry no marker, so casual chatter ("thanks",
+  // "who are you") that falls through classify's default `general` bucket
+  // never triggers a nudge. No lifetime cap — this fires on every MULTILEVEL
+  // verdict, since it's a single inline button rather than a blocking ask.
   // Gap 3: if the final verdict is ✋ NOT SAFE (always-banned), suppress the
-  // strictness ask even if Claude wrongly emitted MULTILEVEL:true. Asking
-  // "what's your level?" after a definitive NOT SAFE is confusing — gelatin
-  // fails at every level, so the level is irrelevant.
+  // nudge even if Claude wrongly emitted MULTILEVEL:true — gelatin fails at
+  // every level, so the level is irrelevant.
   const responseIsAlwaysBanned = /^✋\s*NOT SAFE/i.test(cleanResponse.trimStart());
 
-  const askCount = user.strictness_ask_count || 0;
+  // Backstop: an UNSET user getting "your <Level> level" (a stale level pulled
+  // from conversation history) OR bare "your level" (e.g. "your level isn't
+  // set yet" — Claude misapplying the STRICTNESS TRAP template, meant for
+  // strictness-SET users, to an unset one) both mean the response didn't
+  // follow the unset-user threshold-line format. Treat it as level-dependent
+  // so the nudge still goes out and the user can set a real level — even when
+  // the malformed verdict opens with NOT SAFE (that came from the bad
+  // template, not an always-banned food).
+  const claimsLevelWhileUnset = !user.strictness &&
+    /\byour\s+(?:strict|moderate|flex\w*|strictness)?\s*level\b/i.test(cleanResponse);
+  if (claimsLevelWhileUnset) console.log('[verdict] unset_user_level_claim — history contamination, forcing strictness ask');
+
   const needsStrictnessAsk = shouldAskStrictness({
     strictnessSet: !!user.strictness,
-    multiLevelVerdict: multiLevelVerdict && !responseIsAlwaysBanned,
-    askCount,
-    alreadyAsked: readPending(user.pending_action)?.need === 'strictness',
+    multiLevelVerdict: (multiLevelVerdict && !responseIsAlwaysBanned) || claimsLevelWhileUnset,
     isFasting: intent.prompt_blocks.includes('fasting'),
     isGreeting: isLikelyGreeting(text),
   });
 
   const setPendingThisTurn = needsStrictnessAsk;
   if (setPendingThisTurn) {
-    cleanResponse += '\n\n' + getStrictnessQuestion(user.community);
-    const fields = { strictness_ask_count: askCount + 1 };
     const rec = serializePending({ need: 'strictness', intent });
-    if (rec) fields.pending_action = rec;
-    await updateUser(phone, fields, env);
+    if (rec) await updateUser(phone, { pending_action: rec }, env);
   }
 
   // -- Send ------------------------------------------------------------------
+  // Footer goes on label scans only, and only at send time — cleanResponse
+  // itself stays footer-free so the followup-pending check and history never
+  // see it. Two suppressions:
+  //   - strictness nudge appended this turn: the footer would sit between the
+  //     verdict and the picker (a second "close")
+  //   - non-verdict replies ("send a clearer photo", fallback text): nothing
+  //     was checked, so "checked with Samta" would be wrong
   if (!cleanResponse) cleanResponse = "Let me know what you'd like to check 🙏🏾";
-  await sendMessage(phone, tithiFact + cleanResponse, env);
+  const isVerdict = /^(✅|✋|⚠️)/.test(cleanResponse.trimStart());
+  const footer = verdictFooter(
+    messageType === 'image' && isVerdict && !setPendingThisTurn,
+    env.BOT_WA_LINK
+  );
+  // Prepend the "Today is <tithi>" reminder ONLY to actual food verdicts —
+  // that's where knowing it's a fast day matters. Bolting it onto chit-chat,
+  // "what can you do", or "send a clearer photo" replies (which fall through to
+  // this catch-all) is just noise. Same isVerdict gate the footer already uses.
+  const tithiPrefix = isVerdict ? tithiFact : '';
+  await sendMessage(phone, tithiPrefix + cleanResponse + footer, env);
+
+  // The nudge is a SEPARATE, short message — never appended to the verdict.
+  // WhatsApp caps interactive message bodies at 1024 chars, and label-scan
+  // verdicts (full ingredient lists) routinely blow past that; bundling the
+  // picker into that body made the send fail silently and fall back to a
+  // plain numbered list. Kept short here, it always stays well under the cap.
+  // A single "Choose your diet" opener (not 3 buttons shown up front) — the
+  // blurbs are in the body, read before tapping. The sheet rows carry NO
+  // description: WhatsApp echoes a tapped row's title AND description back
+  // into the chat as "what the user sent", so a description-less row keeps
+  // that echo to just the level name. ids '1'..'3' = the typed tokens, so a
+  // tap resolves through the exact same pending path as a typed digit.
+  if (setPendingThisTurn) {
+    const { body, buttonLabel, rows } = getDietNudgeListPicker(user.community);
+    await sendList(phone, body, buttonLabel, rows, env);
+  }
 
   // -- Food follow-up pending ------------------------------------------------
   // Set when Claude ended with a question OR generated a numbered menu.
   // Numbered menus (e.g. "1 — X\n2 — Y") need the same pending so the user's
   // "2" reply falls through to Claude (which sees the menu in history) instead
   // of hitting the orphaned-bare-number trap.
-  const hasNumberedMenu = /^[1-9]\s*[—–-]/m.test(cleanResponse);
+  const hasNumberedMenu = /^[1-9][\s.—–-]/m.test(cleanResponse);
   if (!setPendingThisTurn && (cleanResponse.trimEnd().endsWith('?') || hasNumberedMenu)) {
     const rec = serializePending({ need: 'food_followup', intent });
     if (rec) await updateUser(phone, { pending_action: rec }, env);
@@ -357,7 +467,13 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   console.log(`[perf] sent=${Date.now() - t0}ms TOTAL`);
 
   // -- History (deferred) ----------------------------------------------------
-  ctx.waitUntil(updateUser(phone, buildHistoryUpdate(user, text, cleanResponse), env));
+  // Captionless images used to store q='' which buildHistoryMessages silently
+  // drops — the scan never entered history and "what did we just discuss?"
+  // answered from an older exchange. Store a photo placeholder instead.
+  const historyQuestion = text || (messageType === 'image'
+    ? `[sent a photo${productName ? ` of ${productName}` : ' of a food label'}]`
+    : text);
+  ctx.waitUntil(updateUser(phone, buildHistoryUpdate(user, historyQuestion, cleanResponse), env));
 
   return true;
 }

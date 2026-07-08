@@ -98,5 +98,5 @@ npx wrangler deploy
 ## Notes
 
 - Staging uses an **isolated KV namespace** — data is separate from production.
-- Staging shares the **same Supabase database** — always use a test phone number, never a real user's number.
+- Staging uses its **own Supabase project**, separate from production — schema migrations (e.g. `migrations/003_events.sql`) must be run in BOTH Supabase SQL editors, and env checks (like whether `SUPABASE_KEY` is service_role vs anon) verified per environment. Still use a test phone number on staging.
 - The Meta test token expires every 24 hours. If you start getting 401 errors, refresh it from the Meta dashboard and re-run `npx wrangler secret put WHATSAPP_TOKEN --env staging` followed by `npx wrangler deploy --env staging`.

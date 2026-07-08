@@ -12,6 +12,7 @@
 
 import { updateUser, fetchUsersWithDueReminders, fetchScheduledReminders } from './database.js';
 import { sendMessage } from './whatsapp.js';
+import { hashPhone } from './utils.js';
 
 // ── Wording ──────────────────────────────────────────────────────────────────
 // The offer line appended to the sun answer. Ends by inviting a "yes".
@@ -32,6 +33,16 @@ export function offerText(r) {
     default:
       return `Want me to set a reminder? Reply *yes*`;
   }
+}
+
+// Button form of the offer: same wording minus the "Reply *yes*" tail (the
+// button replaces it). id 'yes' is the exact token the reminder_confirm
+// pending already accepts, so a tap and a typed "yes" take the same path.
+export function offerButton(r) {
+  return {
+    body: offerText(r).replace(/\s*Reply \*yes\*\s*$/i, ''),
+    buttons: [{ id: 'yes', title: 'Yes, remind me' }],
+  };
 }
 
 // The confirmation sent right after the user says "yes".
@@ -180,7 +191,7 @@ export async function dispatchDueReminders(env, now = new Date()) {
     // 2) Then SEND. A reminder past due can't be usefully retried, so even a
     //    closed session is just logged — it stays marked, no re-fire.
     if (!sessionOpen) {
-      console.log(`[reminder] skip_closed_session to=${phone} due=${due.length}`);
+      console.log(`[reminder] skip_closed_session to=${await hashPhone(phone)} due=${due.length}`);
       skipped += due.length;
       continue;
     }
@@ -188,10 +199,10 @@ export async function dispatchDueReminders(env, now = new Date()) {
     for (const r of due.sort((a, b) => Date.parse(a.send_at) - Date.parse(b.send_at))) {
       try {
         await sendMessage(phone, reminderText(r, footerText(remaining)), env);
-        console.log(`[reminder] sent type=${r.type} fire=${r.fire} to=${phone}`);
+        console.log(`[reminder] sent type=${r.type} fire=${r.fire} to=${await hashPhone(phone)}`);
         sent++;
       } catch (e) {
-        console.log(`[reminder] send_error to=${phone} err=${e.message}`);
+        console.log(`[reminder] send_error to=${await hashPhone(phone)} err=${e.message}`);
       }
     }
   }

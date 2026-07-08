@@ -8,9 +8,37 @@
 // ============================================
 
 import { describe, it, expect } from 'vitest';
-import { stripTags, stripLevelMenu, stripLeadingFalseVerdict } from '../src/utils.js';
+import { stripTags, stripLevelMenu, stripLeadingFalseVerdict, stripLoneSurrogates, buildHistoryUpdate } from '../src/utils.js';
 import { classify } from '../src/classify.js';
 import { detectFastTerm } from '../src/fasting-match.js';
+
+describe('stripLoneSurrogates — no unpaired surrogates reach the Claude body', () => {
+  it('keeps well-formed emoji intact', () => {
+    const s = 'Today is Pancham 🙏🏾 — check 📸';
+    expect(stripLoneSurrogates(s)).toBe(s);
+    expect(stripLoneSurrogates(s).isWellFormed?.() ?? true).toBe(true);
+  });
+
+  it('removes a lone high surrogate left by a slice through an emoji', () => {
+    const cut = ('x'.repeat(499) + '🙏🏾').slice(0, 500); // ends in a lone high surrogate
+    expect(cut.isWellFormed?.() ?? false).toBe(false);
+    const fixed = stripLoneSurrogates(cut);
+    expect(fixed.isWellFormed?.() ?? true).toBe(true);
+    expect(fixed).toBe('x'.repeat(499));
+  });
+
+  it('handles empty / null', () => {
+    expect(stripLoneSurrogates('')).toBe('');
+    expect(stripLoneSurrogates(null)).toBe('');
+  });
+
+  it('buildHistoryUpdate never stores a lone surrogate even when cutting an emoji at 500', () => {
+    const answer = 'a'.repeat(499) + '🙏🏾 more text after the cut';
+    const upd = buildHistoryUpdate({}, 'q', answer);
+    expect(upd.history_1_a.isWellFormed?.() ?? true).toBe(true);
+    expect(JSON.stringify(upd).includes('\\ud')).toBe(false); // no escaped lone surrogate
+  });
+});
 
 // ============================================
 // profile_update journey (classify)
@@ -37,16 +65,16 @@ describe('profile_update journey', () => {
     expect(r.params.strictness_level).toBe('flex');
   });
 
-  it('"make me very strict" → profile_update, very_strict', () => {
+  it('"make me very strict" → profile_update, strict (backward-compat synonym)', () => {
     const r = classify('make me very strict');
     expect(r.journey).toBe('profile_update');
-    expect(r.params.strictness_level).toBe('very_strict');
+    expect(r.params.strictness_level).toBe('strict');
   });
 
-  it('"relaxed" (bare) → profile_update, relaxed', () => {
+  it('"relaxed" (bare) → profile_update, flex (backward-compat synonym)', () => {
     const r = classify('relaxed');
     expect(r.journey).toBe('profile_update');
-    expect(r.params.strictness_level).toBe('relaxed');
+    expect(r.params.strictness_level).toBe('flex');
   });
 
   it('"set me to flex" → profile_update, flex', () => {

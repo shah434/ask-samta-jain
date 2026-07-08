@@ -56,8 +56,11 @@ export function buildHistoryMessages(user) {
 // Builds the fields object to pass to updateUser for history rotation.
 // Call after every Claude response so all journeys save history.
 export function buildHistoryUpdate(user, question, answer) {
-  const q = (question || '').slice(0, 500);
-  const a = (answer || '').slice(0, 500);
+  // stripLoneSurrogates AFTER the slice: truncating at 500 chars can cut through
+  // an emoji's surrogate pair, and the leftover lone surrogate would later break
+  // the Claude request JSON when this history is replayed.
+  const q = stripLoneSurrogates((question || '').slice(0, 500));
+  const a = stripLoneSurrogates((answer || '').slice(0, 500));
   return {
     history_1_q: q,
     history_1_a: a,
@@ -71,6 +74,32 @@ export function buildHistoryUpdate(user, question, answer) {
 
 export function stripTags(text) {
   return (text || '').replace(/<[^>]*>/g, '').trim();
+}
+
+// Remove unpaired UTF-16 surrogates. A .slice() through an emoji (a surrogate
+// pair like 🙏🏾) leaves a lone surrogate; JSON.stringify escapes it to \udXXX
+// and the Claude API rejects the body with "no low surrogate in string" (400).
+// Strip both a lone high surrogate not followed by a low one, and a lone low
+// surrogate not preceded by a high one.
+export function stripLoneSurrogates(text) {
+  return (text || '').replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '');
+}
+
+// Short stable hash for phone numbers — the ONLY identifier that may appear in
+// logs and the events table. Never log a raw phone number. Memoized because the
+// same phone is hashed many times per request across modules.
+const phoneHashCache = new Map();
+export async function hashPhone(phone) {
+  const p = phone || '';
+  const cached = phoneHashCache.get(p);
+  if (cached) return cached;
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(p));
+  const h = Array.from(new Uint8Array(buf))
+    .map(b => b.toString(16).padStart(2, '0'))
+    .join('')
+    .slice(0, 8);
+  if (phoneHashCache.size < 1000) phoneHashCache.set(p, h);
+  return h;
 }
 
 // For unset users: Claude sometimes opens with ✋ NOT SAFE (a Step 1 verdict)
@@ -98,6 +127,33 @@ export function stripLevelMenu(text) {
     .replace(/^\s*[1-5]\s*[—–-]\s*(?:very strict|strict|moderate|flex(?:ible)?|relaxed)\b.*$/gim, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+// Interactive replies (button taps / list picks) carry a payload id we chose
+// at send time. IDs are always the exact token the typed flow already accepts
+// ("1".."3", "yes", "YES"), so normalizing a tap to plain text makes every
+// pending, guard, and classifier work unchanged. Returns null when the
+// message isn't interactive or carries nothing usable.
+export function extractInteractiveText(message) {
+  if (!message) return null;
+  if (message.type === 'interactive') {
+    return message.interactive?.button_reply?.id
+        ?? message.interactive?.list_reply?.id
+        ?? null;
+  }
+  if (message.type === 'button') { // legacy template quick-reply shape
+    return message.button?.payload ?? message.button?.text ?? null;
+  }
+  return null;
+}
+
+// Attribution footer for label-scan verdicts only. A forwarded verdict loses
+// all context — this line survives the forward and carries the way back to the
+// bot. Appended at SEND time only, never stored in history, so Claude never
+// sees it and can't start mimicking it.
+export function verdictFooter(isLabelScan, botLink) {
+  if (!isLabelScan) return '';
+  return `\n\n— Forward this to friends & family${botLink ? ` · ${botLink}` : ''}`;
 }
 
 // Wraps fetch with an AbortController timeout. Throws AbortError if exceeded.
@@ -144,7 +200,9 @@ HISTORY WARNING: Conversation history may reference tithis from previous days. T
   const search = searchSnippets ? `\n${searchSnippets}` : '';
 
   const strictnessReminder = !user.strictness
-    ? `\nSTRICTNESS OVERRIDE: This user has NO strictness set. Do NOT assume a level. For any strictness-sensitive verdict (food or label scan), give the single threshold answer ("safe at <Level> and more relaxed; not permitted at stricter levels") instead of one flat verdict, and end the message with the hidden marker MULTILEVEL:true on its own line. If every ingredient is safe at all five levels, or something is never permitted at any level, give one clean verdict and do NOT emit the marker.
+    ? `\nHISTORY LEVELS ARE STALE: conversation history may mention a level ("your Moderate level") from before this user's profile changed. The profile line above is the ONLY source of truth — never repeat a level from history and never write "your <Level> level" when Strictness is "not set".
+NEVER ask the user for their level in prose ("let me know which fits you") — give the threshold verdict with the MULTILEVEL marker and the system will ask for you.
+STRICTNESS OVERRIDE: This user has NO strictness set. Do NOT assume a level. For any strictness-sensitive verdict (food or label scan), give the single threshold answer ("safe at <Level> and more relaxed; not permitted at stricter levels") instead of one flat verdict, and end the message with the hidden marker MULTILEVEL:true on its own line. If every ingredient is safe at all five levels, or something is never permitted at any level, give one clean verdict and do NOT emit the marker.
 CRITICAL: Do NOT write any numbered level menu, "Which level fits you best?", or list of strictness options. The system appends that automatically after your response. Any such list you write will be deleted before sending and wastes tokens.`
     : '';
 

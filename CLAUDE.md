@@ -21,7 +21,7 @@ There is no local dev server — the worker runs exclusively on Cloudflare. Live
 - Deploy to staging for live testing: `npx wrangler deploy --env staging`
   - Staging worker URL: `greenbite-staging.<your-subdomain>.workers.dev`
   - Staging has its own KV namespace (isolated from prod data)
-  - Staging shares the same Supabase DB — use a test phone number, not real users
+  - Staging has its OWN Supabase project (separate from prod) — schema migrations must be run in BOTH SQL editors
 - When satisfied, open a PR → merge to `main` → `npx wrangler deploy`
 - Never deploy to prod directly from a feature branch
 
@@ -57,7 +57,9 @@ See `ARCHITECTURE.md` for the full picture. Key points for day-to-day work:
 - All dietary rules and prompt text live in `src/prompts.js`. Edit there; nowhere else.
 - `resolveLocation()` returns `resolved | ambiguous | missing | error`. `missing` = re-ask; `error` = geocoder down. Never conflate them.
 - `routeFallback()` (Haiku, JSON-only) is called only when classify defaults to `food` with no food signal AND text is ≥ 3 chars. It re-routes to `sunset` or `restaurant` only.
-- Fasting is code-driven (`fasting-rules.js`) for named fasts 1–7. Claude is only invoked for option 8 (complex fasts). The fasting menu is sent verbatim — never paraphrase it.
-- Tests cover pure-logic only: `classify`, `readPending`/`serializePending`, `cityJourneyClaims`, `detectFastTerm`, `stripTags`. Network-dependent code is tested live.
+- Fasting is code-driven (`fasting-rules.js`) for named fasts 1–7. Claude is only invoked for option 8 (complex fasts). The fasting menu is sent verbatim — never paraphrase it. It now goes out as a tappable list (`FAST_MENU_LIST`) whose rows carry the same wording; `FAST_MENU` text remains as the fallback.
+- Tests cover pure-logic only: `classify`, `readPending`/`serializePending`, `cityJourneyClaims`, `detectFastTerm`, `stripTags`, `hashPhone`, `verdictFooter`, plus mocked-fetch tests for `callClaude`'s null sentinel and `logEvent`. Network-dependent code is tested live.
+- `callClaude` returns `null` on any API failure. Every caller must handle null: send `CLAUDE_UNAVAILABLE` and skip history/pending writes. Never let an apology string reach verdict correction or history.
+- Never log a raw phone number — use `hashPhone()` from `src/utils.js` (same hash keys the `events` analytics table).
 - `sun_date: 'tomorrow'` in intent params causes `getSunForPlace(place, 'tomorrow')` to fetch the next day's times. The sunrise-sunset.org API accepts a `date` param.
 - Spend tracking in `claude.js` is best-effort (KV has no atomic increment). Thresholds are set conservatively; the Anthropic billing alert is the real backstop.

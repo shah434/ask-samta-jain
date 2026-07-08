@@ -5,7 +5,7 @@
 // ============================================
 import { classify } from './src/classify.js';
 import { readPending, serializePending } from './src/pending.js';
-import { rulesFor, rulesForNumber, FAST_MENU, UPVAS_MENU } from './src/fasting-rules.js';
+import { rulesFor, rulesForNumber, FAST_MENU_LIST, UPVAS_MENU_BUTTONS } from './src/fasting-rules.js';
 import { handleRebuildSunset, rebuildSunsetClaims } from './src/rebuild-sunset.js';
 import { handleRebuildRestaurant, rebuildRestaurantClaims } from './src/rebuild-restaurant.js';
 import { handleCityUpdate, cityUpdateClaims } from './src/rebuild-city-update.js';
@@ -13,11 +13,13 @@ import { handleProfileUpdate, profileUpdateClaims } from './src/rebuild-profile-
 import { handleRebuildTithi, tithiClaims } from './src/rebuild-tithi.js';
 import { getUser, createUser, updateUser, deleteUser, fetchPendingAction, fetchProfile } from './src/database.js';
 import { routeFallback } from './src/route-fallback.js';
-import { sendMessage, sendReaction, sendImage, getImageAsBase64 } from './src/whatsapp.js';
+import { sendMessage, sendButtons, sendList, sendReaction, sendImage, getImageAsBase64 } from './src/whatsapp.js';
 import { handleRebuildFood } from './src/rebuild-food.js';
 import { commitReminder, clearReminders, activeReminders, cancelSummary, confirmText, dispatchDueReminders, listRemindersText } from './src/reminders.js';
-import { DEFAULT_DIET, getWelcomeMessage, getStrictnessDetails, getStrictnessQuestion } from './src/onboarding.js';
+import { DEFAULT_DIET, getWelcomeMessage, getCapabilitiesMenu, getStrictnessDetails } from './src/onboarding.js';
 import { getCalendarCached, getTodayAndUpcomingEvents } from './src/calendar.js';
+import { hashPhone, extractInteractiveText } from './src/utils.js';
+import { logEvent } from './src/events.js';
 // ────────────────────────────────────────────────────────────────────────────
 // Constants
 // ────────────────────────────────────────────────────────────────────────────
@@ -26,8 +28,10 @@ const VIN_FAMILY_URL = 'https://raw.githubusercontent.com/shah434/whatsapp-relig
 const VIN_GOODBYE_URL = 'https://raw.githubusercontent.com/shah434/whatsapp-religious-friend/ad4ff7ebb697e22a7ba7abac1e0c94e4c7af3987/vin%20goodbye.png';
 const VIN_STAY_URL = 'https://raw.githubusercontent.com/shah434/whatsapp-religious-friend/403944f9447d7975e07322f8cdaca25030dc50b0/vin%20stay.png';
 
+// NOTE: 'interactive' and 'button' are NOT dropped — they're normalized to
+// text below (a button tap becomes the exact token the typed flow accepts).
 const SILENT_DROP_TYPES = new Set([
-  'reaction', 'system', 'interactive', 'button', 'unsupported', 'unknown'
+  'reaction', 'system', 'unsupported', 'unknown'
 ]);
 
 const CITY_JOURNEY_NAMES = new Set(['sunset', 'restaurant', 'city_update', 'tithi']);
@@ -35,23 +39,23 @@ const CITY_JOURNEY_NAMES = new Set(['sunset', 'restaurant', 'city_update', 'tith
 // ────────────────────────────────────────────────────────────────────────────
 // Helpers
 // ────────────────────────────────────────────────────────────────────────────
-async function hashPhone(phone) {
-  const data = new TextEncoder().encode(phone || '');
-  const buf = await crypto.subtle.digest('SHA-256', data);
-  return Array.from(new Uint8Array(buf))
-    .map(b => b.toString(16).padStart(2, '0'))
-    .join('')
-    .slice(0, 8);
-}
-
 function isBareGreeting(text) {
   const t = (text || '').trim();
   if (/^(hi|hello|hey|hola|namaste|jai jinendra)\b\s*[!.?]?$/i.test(t)) return true;
   // Greeting + bot name ("Hi Samta!", "Hello Samta")
   if (/^(hi|hello|hey|hola|namaste)\s+samta\b[!.?]*$/i.test(t)) return true;
-  // Capability questions ("what can you help with?", "Hi Samta, what can you do?")
-  if (/\b(what can you (help|do)|what do you do|how can you help|what are you( able to)? (do|help))\b/i.test(t)) return true;
+  // Capability questions ("what can you help with?", "what ELSE can you do?",
+  // "what more can you help with?", "Hi Samta, what can you do?")
+  if (/\bwhat (?:else |more )?can you (?:help|do)\b|\bwhat (?:else )?do you do\b|\bhow (?:else )?can you help\b|\bwhat are you( able to)? (?:do|help)\b/i.test(t)) return true;
   return false;
+}
+
+// A bare help / menu ask → show the capabilities picker. Anchored (^…$) so a
+// real question that merely CONTAINS "help" ("can you help me check onion?")
+// is NOT swallowed — it falls through and gets answered normally.
+function isHelpRequest(text) {
+  const t = (text || '').trim().toLowerCase().replace(/[!.?]+$/, '').trim();
+  return /^(help|help me|pls help|please help|i need help|need help|can you help( me)?|menu|options|show( me)?( the)? (menu|options))$/.test(t);
 }
 
 function defaultTimezoneFromPhone(phone) {
@@ -112,29 +116,6 @@ export default {
         return new Response(challenge, { status: 200 });
       }
 
-      // TEMPORARY debug trigger — seed a due reminder for `phone` and run the
-      // cron immediately. Guarded by VERIFY_TOKEN. REMOVE after testing.
-      // GET /?test_reminders=<VERIFY_TOKEN>&phone=<e164>
-      if (url.searchParams.get('test_reminders') === env.VERIFY_TOKEN) {
-        const phone = url.searchParams.get('phone');
-        if (!phone) return new Response('missing phone', { status: 400 });
-        const u = await getUser(phone, env);
-        if (!u) return new Response('no such user', { status: 404 });
-        const seed = {
-          type: 'sunset', day: 'today', fire: 'before_sunset',
-          send_at: new Date(Date.now() - 60000).toISOString(), // 1 min ago = due
-          sun_time: new Date().toISOString(),
-          display: 'TEST 8:31 PM', city: u.city || 'your city', sent: false,
-        };
-        const cur = Array.isArray(u.scheduled_reminders) ? u.scheduled_reminders : [];
-        await updateUser(phone, {
-          scheduled_reminders: [...cur, seed],
-          last_message_at: new Date().toISOString(), // ensure session is open
-        }, env);
-        await dispatchDueReminders(env);
-        return new Response('dispatched — check WhatsApp + tail', { status: 200 });
-      }
-
       return new Response('Forbidden', { status: 403 });
     }
 
@@ -171,9 +152,26 @@ export default {
       
       const phone = message.from;
       const messageId = message.id;
-      const messageType = message.type;
       const u = await hashPhone(phone);
 
+      // -- Interactive replies: normalize taps to text BEFORE any type checks.
+      // The payload id is the exact token the typed flow accepts ("1".."3",
+      // "yes", "YES"), so everything downstream — classify, pendings, guards —
+      // works unchanged. rawMessageType keeps the original for analytics
+      // (measures tap-vs-type adoption).
+      const rawMessageType = message.type;
+      let messageType = message.type;
+      let interactiveText = null;
+      if (messageType === 'interactive' || messageType === 'button') {
+        interactiveText = extractInteractiveText(message);
+        if (interactiveText) {
+          messageType = 'text';
+        } else {
+          // Interactive webhook with no usable payload — treat as noise.
+          console.log(`[interactive] no_payload mid=${u} type=${rawMessageType}`);
+          return new Response('OK', { status: 200 });
+        }
+      }
 
       if (SILENT_DROP_TYPES.has(messageType)) {
         return new Response('OK', { status: 200 });
@@ -181,15 +179,36 @@ export default {
 
       // Dedup: Meta retries delivery if it doesn't get a 200 within ~20s.
       // A KV read here drops the duplicate before any DB or Claude work.
-      // Write is deferred so it doesn't add latency to the critical path.
+      // Write is AWAITED (closes the fast-retry double-process window) but
+      // BEST-EFFORT: a KV write error must never abort the message — a
+      // dropped reply is strictly worse than a rare duplicate.
       const dedupKey = `seen:${messageId}`;
       if (await env.KV.get(dedupKey)) {
         console.log(`[dedup] dropping duplicate mid=${u}`);
         return new Response('OK', { status: 200 });
       }
-      ctx.waitUntil(env.KV.put(dedupKey, '1', { expirationTtl: 86400 }));
+      try {
+        await env.KV.put(dedupKey, '1', { expirationTtl: 86400 });
+      } catch (e) {
+        console.log(`[dedup] put_failed mid=${u} err=${e.message}`);
+      }
+
+      // -- Analytics: one event per handled message ---------------------------
+      // `user` is hoisted so track() can read profile fields once Phase 1 has
+      // loaded them; early-exit events before that simply carry nulls.
+      // Fire-and-forget (ctx.waitUntil inside logEvent) — never adds latency.
+      let user;
+      let isNewUser = false;
+      const track = (journey) => logEvent(env, ctx, phone, {
+        journey,
+        message_type: rawMessageType,
+        community: user?.community ?? null,
+        strictness_set: user ? !!user.strictness : null,
+        is_new_user: isNewUser,
+      });
 
       if (!['text', 'image', 'location'].includes(messageType)) {
+        track('unsupported_media');
         await sendMessage(
           phone,
           'I can only read text messages and food label photos. Please send a text question or a photo of a label.',
@@ -212,6 +231,7 @@ export default {
       if (throttled) {
         const existing = await getUser(phone, env);
         if (!existing) {
+          track('throttled');
           await sendMessage(phone, `We're experiencing high demand right now 🙏🏾 Please try again tomorrow.`, env);
           return new Response('OK', { status: 200 });
         }
@@ -220,6 +240,7 @@ export default {
       // -- Per-user daily rate limit -----------------------------------------
       const count = parseInt(rlRaw || '0', 10);
       if (count >= 200) {
+        track('rate_limited');
         await sendMessage(phone, `You've hit today's limit 🙏🏾 Back tomorrow.`, env);
         return new Response('OK', { status: 200 });
       }
@@ -231,16 +252,18 @@ export default {
       const spend = parseFloat(spendRaw || '0');
       if (spend >= 8) {
         if (messageType === 'image') {
+          track('spend_capped');
           await sendMessage(phone, `We're at capacity for image scans today 🙏🏾 Text questions still work.`, env);
           return new Response('OK', { status: 200 });
         }
         if (spend >= 10) {
+          track('spend_capped');
           await sendMessage(phone, `We're at capacity today 🙏🏾 Please try again tomorrow.`, env);
           return new Response('OK', { status: 200 });
         }
       }
       
-      let text = message.text?.body || message.image?.caption || '';
+      let text = interactiveText ?? (message.text?.body || message.image?.caption || '');
       const t0 = Date.now();
 
       if (messageType === 'image') {
@@ -270,8 +293,7 @@ export default {
       // ctx.waitUntil so it survives any fast-exit path added in future.
       ctx.waitUntil(sendReaction(phone, messageId, env));
 
-      let user, calendarEvents;
-      let freshPending, freshProfile;
+      let calendarEvents, freshPending, freshProfile;
       [user, calendarEvents, freshPending, freshProfile] = await Promise.all([
         getUser(phone, env),
         getCalendarCached(env),
@@ -343,16 +365,19 @@ export default {
 
       // -- New user creation + welcome ---------------------------------------
       if (!user) {
+        isNewUser = true;
         user = await createUser(phone, {
           community: DEFAULT_DIET,
           timezone: defaultTimezoneFromPhone(phone)
         }, env);
-        await sendMessage(phone, getWelcomeMessage(), env);
+        const menu = getCapabilitiesMenu();
+        await sendList(phone, menu.body, menu.buttonLabel, menu.rows, env, getWelcomeMessage());
 
         const isJustGreeting = messageType === 'text' && (
-          isBareGreeting(text) || text.trim().toLowerCase() === 'help'
+          isBareGreeting(text) || isHelpRequest(text)
         );
         if (isJustGreeting) {
+          track('greeting');
           return new Response('OK', { status: 200 });
         }
         // createUser failed (DB error) — welcome was sent, stop here.
@@ -371,6 +396,7 @@ export default {
       const pendingDeleteRecord = readPending(user.pending_action);
       console.log(`[delete] check pending_action=${JSON.stringify(user.pending_action)?.slice(0,80)} need=${pendingDeleteRecord?.need}`);
       if (pendingDeleteRecord?.need === 'delete_confirm') {
+        track('delete_confirm');
         // Any message type cancels unless it's the exact text "YES".
         // Images and location pins arriving mid-flow are treated as a cancel —
         // they should never silently leave delete_confirm active to fire later.
@@ -386,27 +412,38 @@ export default {
 
       // -- bare "delete" — disambiguate reminders vs account deletion ----------
       if (messageType === 'text' && text.trim().toLowerCase() === 'delete') {
+        track('delete_disambig');
         await sendMessage(phone, `Did you mean to cancel your reminders, or delete your account?\n\n• Reply *cancel* to remove your reminders\n• Reply *delete me* to delete your account 🙏🏾`, env);
         return new Response('OK', { status: 200 });
       }
 
       // -- "delete me" keyword -----------------------------------------------
       if (messageType === 'text' && text.trim().toLowerCase() === 'delete me') {
+        track('delete_request');
         const rec = serializePending({ need: 'delete_confirm', intent: { journey: 'food', params: {} } });
         console.log(`[delete] setting delete_confirm rec=${rec?.slice(0,60)}`);
         await updateUser(phone, { pending_action: rec }, env);
-        await sendImage(
+        // Buttons with the meme as the image header. IDs are the exact tokens
+        // the confirm handler already checks: 'YES' deletes, anything else
+        // (including 'cancel') cancels. Typed replies keep working.
+        await sendButtons(
           phone,
-          VIN_FAMILY_URL,
-          'Are you sure you want to leave the family? Reply YES to confirm, or anything else to cancel.',
-          env
+          'Are you sure you want to leave the family? This permanently removes your account and all saved data.',
+          [
+            { id: 'YES', title: 'Yes, delete me' },
+            { id: 'cancel', title: 'Cancel' },
+          ],
+          env,
+          VIN_FAMILY_URL
         );
         return new Response('OK', { status: 200 });
       }
 
-      // -- "help" keyword ----------------------------------------------------
-      if (messageType === 'text' && text.trim().toLowerCase() === 'help') {
-        await sendMessage(phone, getWelcomeMessage(), env);
+      // -- help / menu request → capabilities picker -------------------------
+      if (messageType === 'text' && isHelpRequest(text)) {
+        track('help');
+        const menu = getCapabilitiesMenu();
+        await sendList(phone, menu.body, menu.buttonLabel, menu.rows, env, getWelcomeMessage());
         return new Response('OK', { status: 200 });
       }
 
@@ -415,6 +452,7 @@ export default {
       // Reads fresh from Supabase so it reliably sees a just-set reminder.
       const cancelNorm = text.trim().toLowerCase();
       if (messageType === 'text' && (cancelNorm === 'cancel' || /^cancel (my |all |all my )?reminders?$/.test(cancelNorm))) {
+        track('reminder_cancel');
         const active = await activeReminders(phone, env);
         await clearReminders(phone, user, env);
         // Also clear any pending reminder_confirm so a stray "yes" can't
@@ -432,24 +470,29 @@ export default {
 
       // -- "my reminders" keyword — list all active reminders ----------------
       if (messageType === 'text' && /^(my reminders?|reminders?|(list|show|check)( all| my| me| all my)? reminders?|(give|tell|show) me( (about|all|my|all my))? reminders?|what( are)? (all )?my reminders?|what reminders? (do i|have i|i) (have|got|set)?|(when is( my)?|do i have (any|a)?) (next )?reminders?|next reminder)\??$/i.test(text.trim())) {
+        track('reminder_list');
         const active = await activeReminders(phone, env);
         await sendMessage(phone, listRemindersText(active), env);
+        // One-tap cancel when there's something to cancel. id 'cancel' is the
+        // exact token the cancel handler above accepts, so tap === typed.
+        if (active.length) {
+          await sendButtons(phone, 'Tap to remove your reminders:', [
+            { id: 'cancel', title: 'Cancel reminders' },
+          ], env);
+        }
         return new Response('OK', { status: 200 });
       }
 
       // -- "details" keyword — strictness level explainer --------------------
-      // Fires when strictness question is pending (show details + re-ask),
-      // OR when the user says "details" with no other pending context
-      // (treat as "what does my strictness level mean?").
+      // Fires when strictness question is pending (show the breakdown; the
+      // pending stays 'strictness' untouched so the buttons already on screen
+      // are still tappable — no need to re-send the menu), OR when the user
+      // says "details" with no other pending context (treat as "what does my
+      // strictness level mean?").
       if (messageType === 'text' && text.trim().toLowerCase() === 'details') {
         const detailsPending = readPending(user.pending_action);
-        if (detailsPending?.need === 'strictness') {
-          await sendMessage(phone, getStrictnessDetails(user.community) + '\n\n' + getStrictnessQuestion(user.community), env);
-          const rec = serializePending({ need: 'strictness', intent: { journey: 'food', params: {} } });
-          if (rec) await updateUser(phone, { pending_action: rec }, env);
-          return new Response('OK', { status: 200 });
-        }
-        if (!detailsPending) {
+        if (detailsPending?.need === 'strictness' || !detailsPending) {
+          track('details');
           await sendMessage(phone, getStrictnessDetails(user.community), env);
           return new Response('OK', { status: 200 });
         }
@@ -457,7 +500,9 @@ export default {
 
       // -- Bare greeting → show welcome --------------------------------------
       if (messageType === 'text' && isBareGreeting(text)) {
-        await sendMessage(phone, getWelcomeMessage(), env);
+        track('greeting');
+        const menu = getCapabilitiesMenu();
+        await sendList(phone, menu.body, menu.buttonLabel, menu.rows, env, getWelcomeMessage());
         return new Response('OK', { status: 200 });
       }
 
@@ -465,6 +510,7 @@ export default {
       // Routed before text dispatch. Picks up any in-flight city ask (pending)
       // and resumes it; cold pins save location as a city_update.
       if (isLocationMessage) {
+        track('location_pin');
         const lat = message.location?.latitude;
         const lng = message.location?.longitude;
         if (lat != null && lng != null) {
@@ -493,6 +539,11 @@ export default {
         }
         return new Response('OK', { status: 200 });
       }
+
+      // One event per dispatched message (text AND image — images fall through
+      // to the food catch-all below). Early exits above logged their own names;
+      // this logs the classified intent, which is what retention analysis needs.
+      track(rbIntent.journey);
 
       // -- REBUILD: classify → journey handlers ----------------------------------
       if (messageType === 'text') {
@@ -656,7 +707,7 @@ export default {
               // Bare upvas from inside the fast menu → ask sub-type
               const rec = serializePending({ need: 'upvas_pick', intent: rbIntent });
               await updateUser(phone, { pending_action: rec }, env);
-              await sendMessage(phone, UPVAS_MENU, env);
+              await sendButtons(phone, UPVAS_MENU_BUTTONS.body, UPVAS_MENU_BUTTONS.buttons, env);
               return new Response('OK', { status: 200 });
             } else {
               const rules = rulesFor(ft);
@@ -679,14 +730,14 @@ export default {
             if (ft === 'pachkhan_general') {
               const rec = serializePending({ need: 'fast_pick', intent: rbIntent });
               await updateUser(phone, { pending_action: rec }, env);
-              await sendMessage(phone, FAST_MENU, env);
+              await sendList(phone, FAST_MENU_LIST.body, FAST_MENU_LIST.buttonLabel, FAST_MENU_LIST.rows, env, FAST_MENU_LIST.fallbackText);
               return new Response('OK', { status: 200 });
             }
             // Bare "upvas" with no specific food → ask sub-type
             if (ft === 'upvas') {
               const rec = serializePending({ need: 'upvas_pick', intent: rbIntent });
               await updateUser(phone, { pending_action: rec }, env);
-              await sendMessage(phone, UPVAS_MENU, env);
+              await sendButtons(phone, UPVAS_MENU_BUTTONS.body, UPVAS_MENU_BUTTONS.buttons, env);
               return new Response('OK', { status: 200 });
             }
             const rules = rulesFor(ft);

@@ -73,7 +73,7 @@ const RE_CITY_STATEMENT = /^(?:my (?:city|location|place) is|i live in|i'?m (?:f
 // Level word alternation is sourced from strictness.js so the 5 levels +
 // synonyms ("very strict", "flex", "relaxed", "monk") all route correctly.
 const RE_STRICTNESS_UPDATE = new RegExp(
-  `\\b(?:make (?:me|it)|set (?:me|it|my (?:strict\\w*|level|setting\\w*|preference\\w*)) to|i'?m|i am|changed? (?:my (?:strict\\w*|level|setting\\w*) |it )?to|switch (?:me )?to|update (?:my (?:strict\\w*|level|setting\\w*) )?to)\\s+(${LEVEL_WORD_PATTERN})\\b`,
+  `\\b(?:make (?:me|it)|set (?:me|it|my (?:strict\\w*|level|setting\\w*|preference\\w*|diet\\w*)) to|i'?m|i am|changed? (?:my (?:strict\\w*|level|setting\\w*|diet\\w*) |it )?to|switch (?:me )?to|update (?:my (?:strict\\w*|level|setting\\w*|diet\\w*) )?to)\\s+(${LEVEL_WORD_PATTERN})\\b`,
   'i',
 );
 const RE_BARE_LEVEL = new RegExp(`^(${LEVEL_WORD_PATTERN})[.!?]*$`, 'i');
@@ -266,6 +266,38 @@ export function classify(message, hasImage = false) {
       intent.prompt_blocks = [];
       return intent;
     }
+    // Level-less change request ("change my strictness", "update my level",
+    // "change my diet" — the last is what the strictness-confirmation and
+    // nudge messages tell users to type, so it must resolve here bare, not
+    // just as "diet level"/"dietary restriction").
+    // No level word present (that case matched RE_STRICTNESS_UPDATE above) →
+    // ask_level makes the handler show the strictness picker buttons instead
+    // of leaving it to Claude's scripted "just send Strict/Moderate/Flexible".
+    const RE_STRICTNESS_MENU = /\b(?:change|update|set|reset|switch|edit)\s+(?:my\s+)?(?:strictness|diet(?:ary)?(?:\s+(?:level|restriction)s?)?|level)\b/i;
+    if (RE_STRICTNESS_MENU.test(lower)) {
+      intent.journey = 'profile_update';
+      intent.params.ask_level = true;
+      intent.prompt_blocks = [];
+      return intent;
+    }
+  }
+
+  // 5d. NAVKARSI TIME — asking for the CLOCK TIME Navkarsi ends
+  //     ("what time is my Navkarsi today?", "when does navkarsi end?"),
+  //     as opposed to the general rules (that's step 9's pachkhan journey).
+  //     Routes into the sunset journey (same city-resolution core) with
+  //     sun_kind='navkarsi' so rebuild-sunset.js can answer it
+  //     deterministically from sunrise — no Claude call needed.
+  const RE_NAVKARSI_TIME_ASK = /\bnavkarsi\b/i;
+  const RE_TIME_ASK = /\b(time|when|ends?|cutoff|until)\b/i;
+  if (RE_NAVKARSI_TIME_ASK.test(lower) && RE_TIME_ASK.test(lower)) {
+    intent.journey = 'sunset';
+    intent.params.sun_kind = 'navkarsi';
+    if (/\btomorrow\b/i.test(lower)) intent.params.sun_date = 'tomorrow';
+    const city = extractCityRaw(text);
+    if (city) intent.params.city_raw = city;
+    intent.prompt_blocks = ['calendar'];
+    return intent;
   }
 
   // 6. SUNSET / SUNRISE — strong, unambiguous signal.
