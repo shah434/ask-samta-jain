@@ -366,11 +366,12 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
       || "Let me know what you'd like to check 🙏🏾";
   }
 
-  // Same dedup as rebuild-tithi: on a tithi day we prepend tithiFact ("Today is
-  // <X>") to the send below. Claude sometimes restates it ("Yes, today is
-  // Pancham 🙏🏾") despite the prompt forbidding it — strip a leading
-  // restatement of THIS tithi so it doesn't appear twice. Trailing char class
-  // is emoji/punct only, so it can't eat a verdict or same-line content.
+  // Food answers (typed or photo scan) must NOT carry a "Today is <tithi>"
+  // line — the user asked about food, not the day. We no longer prepend it
+  // (see send below); this strips it if the model opens with it anyway
+  // ("Today is Pancham 🙏🏾", "Yes, today is Pancham"). Trailing char class is
+  // emoji/punct only, so it can't eat a verdict or same-line content. Tithi/
+  // fasting info belongs in the tithi journey (an explicit "is today tithi?").
   if (tithiFact) {
     const esc = m[1].trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     cleanResponse = cleanResponse.replace(
@@ -431,13 +432,11 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
     messageType === 'image' && isVerdict && !setPendingThisTurn,
     env.BOT_WA_LINK
   );
-  // Prepend the "Today is <tithi>" reminder ONLY to a TYPED food verdict —
-  // that's where knowing it's a fast day is a useful nudge. A label/image scan
-  // is the user checking a product's ingredients; they didn't ask about the
-  // day, so it stays a pure verdict with no tithi line. Also excludes chit-chat
-  // / "send a clearer photo" replies (not verdicts). Footer uses the same gate.
-  const tithiPrefix = (isVerdict && messageType !== 'image') ? tithiFact : '';
-  await sendMessage(phone, tithiPrefix + cleanResponse + footer, env);
+  // No "Today is <tithi>" line on food answers — typed OR scanned. The user
+  // asked about food; the day/fast isn't part of that answer. (The tithi
+  // journey still shows it, because there the user explicitly asked.) The
+  // leading-restatement strip above is the backstop if the model adds it.
+  await sendMessage(phone, cleanResponse + footer, env);
 
   // The nudge is a SEPARATE, short message — never appended to the verdict.
   // WhatsApp caps interactive message bodies at 1024 chars, and label-scan
