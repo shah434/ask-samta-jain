@@ -431,11 +431,12 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
     messageType === 'image' && isVerdict && !setPendingThisTurn,
     env.BOT_WA_LINK
   );
-  // Prepend the "Today is <tithi>" reminder ONLY to actual food verdicts —
-  // that's where knowing it's a fast day matters. Bolting it onto chit-chat,
-  // "what can you do", or "send a clearer photo" replies (which fall through to
-  // this catch-all) is just noise. Same isVerdict gate the footer already uses.
-  const tithiPrefix = isVerdict ? tithiFact : '';
+  // Prepend the "Today is <tithi>" reminder ONLY to a TYPED food verdict —
+  // that's where knowing it's a fast day is a useful nudge. A label/image scan
+  // is the user checking a product's ingredients; they didn't ask about the
+  // day, so it stays a pure verdict with no tithi line. Also excludes chit-chat
+  // / "send a clearer photo" replies (not verdicts). Footer uses the same gate.
+  const tithiPrefix = (isVerdict && messageType !== 'image') ? tithiFact : '';
   await sendMessage(phone, tithiPrefix + cleanResponse + footer, env);
 
   // The nudge is a SEPARATE, short message — never appended to the verdict.
