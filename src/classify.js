@@ -242,6 +242,19 @@ export function classify(message, hasImage = false) {
         return intent;
       }
     }
+    // Level-less location-change request with NO city named ("change my city",
+    // "update my location", "set my city"). Route to city_update with empty
+    // params so the shared core arms the city pending and ASKS for the city —
+    // the bare-city reply then resumes and saves. Without this these fall to
+    // Claude, which chats about updating the city but never runs the save, so
+    // the city silently never changes. Mirrors the "change my diet" → ask_level
+    // path in 5c. "change my city to X" is caught above (city named inline).
+    const RE_CITY_MENU = /\b(?:change|update|set|reset|switch|edit|fix)\s+(?:my\s+)?(?:city|location|town|place)\b/i;
+    if (RE_CITY_MENU.test(lower)) {
+      intent.journey = 'city_update';
+      intent.prompt_blocks = [];
+      return intent;
+    }
   }
 
   // 5c. PROFILE UPDATE — explicit strictness or community declaration.

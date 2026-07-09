@@ -105,6 +105,23 @@ describe('profile_update journey', () => {
     const r = classify("I'm Jain, can I eat paneer?");
     expect(r.journey).not.toBe('profile_update');
   });
+
+  // Level-less location-change requests must reach city_update (which arms the
+  // city pending + asks), not fall to Claude — otherwise the city never saves.
+  it.each(['change my location', 'change my city', 'update my location', 'set my city'])(
+    '"%s" → city_update with no city_raw (asks for the city)',
+    (t) => {
+      const r = classify(t);
+      expect(r.journey).toBe('city_update');
+      expect(r.params.city_raw).toBeUndefined();
+    }
+  );
+
+  it('"change my city to Hilliard" still extracts the city inline', () => {
+    const r = classify('change my city to Hilliard');
+    expect(r.journey).toBe('city_update');
+    expect(r.params.city_raw).toBe('Hilliard');
+  });
 });
 
 // ============================================
