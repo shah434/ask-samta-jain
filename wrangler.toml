@@ -14,7 +14,7 @@ BOT_WA_LINK = "www.isitjain.us"
 
 [[kv_namespaces]]
 binding = "KV"
-id = "1015c2c0d02c429aaa691da58452cef8"
+id = "2852615bc61a4b0b9f6528c4fced5c81"
 
 [observability]
 enabled = true
@@ -33,7 +33,7 @@ BOT_WA_LINK = "www.isitjain.us"
 
 [[env.staging.kv_namespaces]]
 binding = "KV"
-id = "051b5c11783c49c9a26d338aad6c056a"
+id = "b7ce005ab1b848bf99d7430dc91a7111"
 
 [env.staging.triggers]
 crons = []
