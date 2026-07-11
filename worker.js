@@ -572,10 +572,25 @@ export default {
         // -- Account deletion: "delete my account", "remove me", "opt out" etc.
         // Classify sets journey='account' for these phrases. Handle here so
         // they never reach handleRebuildFood (which would append strictness ask).
+        // BUG FIX: this used to arm the same delete_confirm pending but ask the
+        // user to reply "delete me" — while the confirm check above (line ~404)
+        // only ever accepts "YES". A user following those exact instructions
+        // got silently "Deletion cancelled" instead of deleted. Reuse the SAME
+        // button-based flow as the bare "delete me" keyword below so there is
+        // only one confirm mechanism (YES/Cancel buttons) for both entry points.
         if (rbIntent.journey === 'account') {
           const rec = serializePending({ need: 'delete_confirm', intent: { journey: 'food', params: {} } });
           await updateUser(phone, { pending_action: rec }, env);
-          await sendMessage(phone, `I need you to confirm. Reply with exactly:\n\n*delete me*\n\n(all lowercase, just those two words)\n\nThis will permanently remove your account and all saved data. 🙏🏾`, env);
+          await sendButtons(
+            phone,
+            'Are you sure you want to leave the family? This permanently removes your account and all saved data.',
+            [
+              { id: 'YES', title: 'Yes, delete me' },
+              { id: 'cancel', title: 'Cancel' },
+            ],
+            env,
+            VIN_FAMILY_URL
+          );
           return new Response('OK', { status: 200 });
         }
 
