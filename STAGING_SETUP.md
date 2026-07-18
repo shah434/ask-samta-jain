@@ -2,6 +2,26 @@
 
 This guide walks you through setting up the staging environment for local development and testing.
 
+## This is the legacy Jain/BAPS repo — quick start if secrets are already set
+
+This folder (`ask-samta-jain`) is a frozen, independently deployed copy — separate git
+history, separate Cloudflare Worker, separate KV namespace, separate Supabase project
+from the pivot repo. If Cloudflare secrets are already configured (they normally are —
+see Step 2 below only if starting fresh or a token expired), running it again is just:
+
+```bash
+npx wrangler deploy --env staging
+```
+
+This deploys to the Cloudflare Worker named `asksamta-jain`, reachable at
+`https://asksamta-jain.greenbitenyc.workers.dev/webhook`, which the WhatsApp staging
+number's Meta webhook is already configured to call. To confirm it's live, watch logs
+while texting the staging number:
+
+```bash
+npx wrangler tail --env staging
+```
+
 ## Prerequisites
 
 - Node.js installed
@@ -65,12 +85,12 @@ npx wrangler deploy --env staging
 First, verify the worker is responding correctly:
 
 ```bash
-curl "https://greenbite-staging.greenbitenyc.workers.dev/webhook?hub.mode=subscribe&hub.verify_token=YOUR_VERIFY_TOKEN&hub.challenge=test"
+curl "https://asksamta-jain.greenbitenyc.workers.dev/webhook?hub.mode=subscribe&hub.verify_token=YOUR_VERIFY_TOKEN&hub.challenge=test"
 ```
 
 You should get back `test`. If you do, go to Meta Developer Console → your app → WhatsApp → Configuration and set:
 
-- **Callback URL**: `https://greenbite-staging.greenbitenyc.workers.dev/webhook`
+- **Callback URL**: `https://asksamta-jain.greenbitenyc.workers.dev/webhook`
 - **Verify token**: the value you chose for `VERIFY_TOKEN`
 
 Click **Verify and Save**.

@@ -23,7 +23,7 @@ enabled = true
 invocation_logs = true
 
 [env.staging]
-name = "greenbite-staging"
+name = "asksamta-jain"
 
 # Named environments do NOT inherit top-level [vars] — must repeat here.
 # Points at the PROD number on purpose: the footer's job is to lead forwarded
