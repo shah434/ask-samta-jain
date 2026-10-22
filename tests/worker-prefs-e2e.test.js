@@ -1,0 +1,426 @@
+// ============================================
+// worker-prefs-e2e.test.js — real WhatsApp webhook messages through the REAL
+// worker, against a fake Supabase / WhatsApp / Claude (tests/helpers/fake-backend.js).
+//
+// This is where the feature is proven to be wired together: the per-user switch,
+// the new prompt, the new-user button, "my profile", typed level words, the
+// community-switch rule, language detection, and that BAPS and switched-off
+// users are exactly as before.
+// ============================================
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import worker from '../worker.js';
+import { makeBackend, makeEnv, baseUser, PHONE } from './helpers/fake-backend.js';
+import { hashPhone } from '../src/utils.js';
+
+const OTHER = '15125559999';
+let backend;
+let env;
+let pending;
+let ctx;
+let counter = 0;
+
+async function setup({ users = [baseUser()], sessions = [], envOver = {} } = {}) {
+  backend = makeBackend({ users, sessions });
+  env = makeEnv({ APP_SECRET: undefined, ...envOver });
+  await env.KV.put('jain_calendar_events', '[]'); // no network for the calendar
+  pending = [];
+  ctx = { waitUntil: (p) => pending.push(p) };
+  vi.stubGlobal('fetch', backend.fetchMock);
+}
+const flush = async () => { await Promise.all(pending); pending = []; };
+afterEach(() => vi.unstubAllGlobals());
+
+async function say(text, { phone = PHONE } = {}) {
+  const body = {
+    entry: [{ changes: [{ value: { messages: [{ from: phone, id: `wamid.${++counter}`, type: 'text', text: { body: text } }] } }] }],
+  };
+  const res = await worker.fetch(new Request('https://worker.example/', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  }), env, ctx);
+  await flush();
+  return res;
+}
+const texts = () => backend.state.sent.map((m) => m.body);
+const userOf = (phone = PHONE) => backend.state.users.find((u) => u.phone_number === phone);
+const lastSystem = () => backend.state.claudeCalls.at(-1).system;
+const claudeSaid = (reply) => backend.state.claudeReplies.push(reply);
+
+const NEW_USER_REPLY = '⚠️ UNCERTAIN — potato: not everyone avoids this\nPREFS_OFFER:true';
+
+// ───────────────────────────────────────────────────────── the switch
+
+describe('the switch decides, per user, which path runs', () => {
+  it('"false": a Jain user gets exactly today\'s level prompt and no button', async () => {
+    await setup({ envOver: { PREFS_ENABLED: 'false' } });
+    claudeSaid(NEW_USER_REPLY);
+    await say('is potato ok?');
+    expect(lastSystem()[0].text).toContain('STRICTNESS RULESET: jain-v6');
+    expect(lastSystem()[0].text).not.toContain('RESTRICTIONS RULESET');
+    expect(backend.state.sent.some((m) => m.type === 'interactive')).toBe(false);
+    expect(backend.state.prefs_sessions).toHaveLength(0);
+  });
+
+  it('"true": a Jain user gets the new prompt', async () => {
+    await setup();
+    await say('is potato ok?');
+    expect(lastSystem()[0].text).toContain('RESTRICTIONS RULESET: jain-v7');
+    expect(lastSystem()[1].text).toContain("THIS USER'S LIST: NOT SET YET");
+  });
+
+  it('"testers": only the listed phone is on', async () => {
+    const hash = await hashPhone(PHONE);
+    await setup({
+      users: [baseUser(), baseUser({ phone_number: OTHER })],
+      envOver: { PREFS_ENABLED: 'testers', PREFS_TESTERS: hash },
+    });
+    await say('is rice ok?');
+    expect(lastSystem()[0].text).toContain('RESTRICTIONS RULESET: jain-v7');
+    await say('is rice ok?', { phone: OTHER });
+    expect(lastSystem()[0].text).toContain('STRICTNESS RULESET: jain-v6');
+  });
+
+  it('a BAPS user stays on levels even when the switch is "true"', async () => {
+    await setup({ users: [baseUser({ community: 'baps', strictness: 'strict' })] });
+    await say('is onion ok?');
+    expect(lastSystem()[0].text).toContain('STRICTNESS RULESET');
+    expect(lastSystem()[1].text).toContain('Strictness: Strict');
+    expect(backend.state.sent.some((m) => m.type === 'interactive')).toBe(false);
+  });
+});
+
+// ───────────────────────────────────────────────────────── existing users
+
+describe('existing users keep their answers', () => {
+  it('a Moderate user is told their derived list, not a level', async () => {
+    await setup({ users: [baseUser({ strictness: 'moderate' })] });
+    claudeSaid('✅ SAFE — rice is fine 🙏🏾');
+    await say('is rice ok?');
+    const dyn = lastSystem()[1].text;
+    expect(dyn).toContain('THIS USER AVOIDS: Onion & garlic, Potato, Mushrooms, Honey');
+    expect(dyn).toContain('WARNINGS ON: Unclear-source ingredients');
+    expect(dyn).not.toContain('Strictness:');
+    expect(texts()).toContain('✅ SAFE — rice is fine 🙏🏾');
+    expect(backend.state.sent.some((m) => m.type === 'interactive')).toBe(false); // no offer: they have a list
+  });
+
+  it('a saved form list is what Claude is told', async () => {
+    await setup({ users: [baseUser({ restrictions: ['honey'] })] });
+    await say('is jaggery ok?');
+    expect(lastSystem()[1].text).toContain('THIS USER AVOIDS: Honey');
+  });
+
+  it('the old numbered strictness question never appears on this path', async () => {
+    await setup();
+    claudeSaid('⚠️ UNCERTAIN — potato\nMULTILEVEL:true'); // stray marker from old history
+    await say('is potato ok?');
+    expect(texts().join('\n')).not.toMatch(/Which fits|What dietary restriction|Type \*details\*/);
+    expect(userOf().pending_action ?? null).toBeNull();
+  });
+});
+
+// ───────────────────────────────────────────────────────── the new-user offer
+
+describe('the new-user button', () => {
+  it('after a list-dependent verdict: the verdict (marker removed), then one button to the form', async () => {
+    await setup();
+    claudeSaid(NEW_USER_REPLY);
+    await say('is potato ok?');
+    const sent = backend.state.sent.filter((m) => m.type);
+    expect(sent[0].body).toBe('⚠️ UNCERTAIN — potato: not everyone avoids this');
+    expect(sent[0].body).not.toMatch(/PREFS_OFFER/);
+    expect(sent[1].type).toBe('interactive');
+    expect(sent[1].button).toBe('Set my list');
+    expect(sent[1].body).toContain("remember it for every check");
+    const token = backend.state.prefs_sessions[0].token;
+    expect(sent[1].url).toBe(`https://prefs.example.com/prefs?token=${token}`);
+    expect(backend.state.prefs_sessions[0].phone_number).toBe(PHONE);
+    expect(userOf().strictness_ask_count).toBe(1);
+  });
+
+  it('is offered at most 3 times, and reuses the same link', async () => {
+    await setup();
+    for (let i = 0; i < 5; i++) { claudeSaid(NEW_USER_REPLY); await say('is potato ok?'); }
+    expect(backend.state.sent.filter((m) => m.type === 'interactive')).toHaveLength(3);
+    expect(backend.state.prefs_sessions).toHaveLength(1); // one live link, reused
+    expect(userOf().strictness_ask_count).toBe(3);
+  });
+
+  it('never after a definitive NOT SAFE, even if Claude wrongly writes the marker', async () => {
+    await setup();
+    claudeSaid('✋ NOT SAFE — gelatin is never permitted\nPREFS_OFFER:true');
+    await say('is gelatin ok?');
+    expect(backend.state.sent.some((m) => m.type === 'interactive')).toBe(false);
+    expect(texts().join('\n')).not.toMatch(/PREFS_OFFER/);
+    expect(userOf().strictness_ask_count ?? 0).toBe(0);
+  });
+
+  it('never without the marker (safe at every list)', async () => {
+    await setup();
+    claudeSaid('✅ SAFE — paneer is fine');
+    await say('is paneer ok?');
+    expect(backend.state.sent.some((m) => m.type === 'interactive')).toBe(false);
+  });
+
+  it('never for a user who already has a list, even with a stray marker', async () => {
+    await setup({ users: [baseUser({ restrictions: [] })] });
+    claudeSaid(NEW_USER_REPLY);
+    await say('is potato ok?');
+    expect(backend.state.sent.some((m) => m.type === 'interactive')).toBe(false);
+  });
+
+  it('sends no dead-end offer when no link can be made (migration 005 not run)', async () => {
+    await setup();
+    const real = backend.fetchMock.getMockImplementation();
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => (String(url).includes('/prefs_sessions')
+      ? new Response('{"message":"no such table"}', { status: 404 }) : real(url, init))));
+    claudeSaid(NEW_USER_REPLY);
+    await say('is potato ok?');
+    expect(texts()).toEqual(['⚠️ UNCERTAIN — potato: not everyone avoids this']);
+  });
+
+  it('falls back to the link as plain text when WhatsApp refuses the button message', async () => {
+    await setup();
+    backend.state.failInteractive = true;
+    claudeSaid(NEW_USER_REPLY);
+    await say('is potato ok?');
+    const last = backend.state.sent.at(-1);
+    expect(last.type).toBe('text');
+    expect(last.body).toContain('https://prefs.example.com/prefs?token=');
+  });
+
+  it('is written in Gujarati for a Gujarati user', async () => {
+    await setup({ users: [baseUser({ language: 'gu' })] });
+    claudeSaid(NEW_USER_REPLY);
+    await say('is potato ok?');
+    const button = backend.state.sent.find((m) => m.type === 'interactive');
+    expect(button.button).toBe('મારી યાદી બનાવો');
+    expect(button.body).toContain('🙏🏾');
+  });
+
+  it('logs prefs_link_sent', async () => {
+    await setup();
+    claudeSaid(NEW_USER_REPLY);
+    await say('is potato ok?');
+    expect(backend.state.events.some((e) => e.journey === 'prefs_link_sent')).toBe(true);
+  });
+});
+
+// ───────────────────────────────────────────────────────── my profile / change
+
+describe('"my profile" and "change my preferences"', () => {
+  it('shows the profile with a Change button, and never calls Claude', async () => {
+    await setup({ users: [baseUser({ restrictions: ['onion_garlic', 'honey'], restrictions_set_at: '2026-10-18T10:00:00Z' })] });
+    await say('my profile');
+    expect(backend.state.claudeCalls).toHaveLength(0);
+    const m = backend.state.sent.find((x) => x.type === 'interactive');
+    expect(m.body).toContain("Here's what I flag for you");
+    expect(m.body).toContain('• Onion & garlic');
+    expect(m.body).toContain('• Honey');
+    expect(m.body).not.toContain('Potato');
+    expect(m.body).toContain('Updated Oct 18');
+    expect(m.button).toBe('Change my list');
+    expect(m.url).toContain('/prefs?token=');
+  });
+
+  it('a user with no list is told so', async () => {
+    await setup();
+    await say('what do I avoid');
+    const m = backend.state.sent.find((x) => x.type === 'interactive');
+    expect(m.body).toContain("You haven't set your list yet");
+  });
+
+  it('"change my preferences" sends just the button', async () => {
+    await setup();
+    await say('change my preferences');
+    const m = backend.state.sent.find((x) => x.type === 'interactive');
+    expect(m.body).toBe('Tap below to change what I flag for you.');
+    expect(m.button).toBe('Change my list');
+    expect(backend.state.claudeCalls).toHaveLength(0);
+  });
+
+  it('says so plainly when a link cannot be made', async () => {
+    await setup();
+    const real = backend.fetchMock.getMockImplementation();
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => (String(url).includes('/prefs_sessions')
+      ? new Response('x', { status: 500 }) : real(url, init))));
+    await say('change my preferences');
+    expect(texts()).toEqual(["I couldn't make your link just now. Please try again in a moment 🙏🏾"]);
+  });
+
+  it('works in Hindi', async () => {
+    await setup({ users: [baseUser({ language: 'hi', restrictions: ['potato'] })] });
+    await say('my profile');
+    const m = backend.state.sent.find((x) => x.type === 'interactive');
+    expect(m.body).toContain('आपके लिए यह चिह्नित है');
+    expect(m.body).toContain('• आलू');
+    expect(m.button).toBe('सूची बदलें');
+  });
+
+  it('a BAPS user\'s "my profile" is not ours: it goes to Claude as it always did', async () => {
+    await setup({ users: [baseUser({ community: 'baps', strictness: 'strict' })] });
+    await say('my profile');
+    expect(backend.state.claudeCalls).toHaveLength(1);
+    expect(backend.state.sent.some((m) => m.type === 'interactive')).toBe(false);
+  });
+
+  it('with the switch off, "my profile" also goes to Claude as before', async () => {
+    await setup({ envOver: { PREFS_ENABLED: 'false' } });
+    await say('my profile');
+    expect(backend.state.claudeCalls).toHaveLength(1);
+    expect(backend.state.sent.some((m) => m.type === 'interactive')).toBe(false);
+  });
+});
+
+// ───────────────────────────────────────────────────────── typed level words
+
+describe('typed level words on the restrictions path', () => {
+  it('"moderate" changes nothing; the user gets the profile and a button', async () => {
+    await setup({ users: [baseUser({ restrictions: ['potato'], strictness: 'moderate' })] });
+    await say('moderate');
+    expect(userOf().strictness).toBe('moderate'); // untouched
+    expect(userOf().restrictions).toEqual(['potato']);
+    const m = backend.state.sent.find((x) => x.type === 'interactive');
+    expect(m.body).toContain("I don't use levels any more");
+    expect(m.body).toContain('• Potato');
+    expect(m.button).toBe('Change my list');
+    expect(backend.state.claudeCalls).toHaveLength(0);
+  });
+
+  it('"I\'m strict" and "make me flexible" do the same', async () => {
+    await setup({ users: [baseUser({ restrictions: [] })] });
+    await say("I'm strict");
+    await say('make me flexible');
+    expect(backend.state.sent.filter((m) => m.type === 'interactive')).toHaveLength(2);
+    expect(userOf().restrictions).toEqual([]);
+    expect(userOf().strictness).toBeNull();
+  });
+
+  it('a user with no list gets the short version', async () => {
+    await setup();
+    await say('strict');
+    const m = backend.state.sent.find((x) => x.type === 'interactive');
+    expect(m.body).toContain("I don't use levels any more");
+    expect(m.body).toContain("You haven't set your list yet");
+    expect(m.body).not.toContain("Here's what I flag for you now");
+  });
+
+  it('a reply "2" to a stale numbered question clears it and writes no level', async () => {
+    const pendingStrictness = JSON.stringify({ need: 'strictness', intent: { journey: 'food', params: {} }, ts: Date.now() });
+    await setup({ users: [baseUser({ pending_action: pendingStrictness })] });
+    await say('2');
+    expect(userOf().pending_action).toBeNull();
+    expect(userOf().strictness).toBeNull();
+    expect(backend.state.sent.some((m) => m.type === 'interactive')).toBe(true);
+  });
+
+  it('a BAPS user\'s level word still sets their level, exactly as before', async () => {
+    await setup({ users: [baseUser({ community: 'baps' })] });
+    await say('moderate');
+    expect(userOf().strictness).toBe('moderate');
+    expect(texts().at(-1)).toContain('set you to *Moderate*');
+    expect(backend.state.sent.some((m) => m.type === 'interactive')).toBe(false);
+  });
+
+  it('with the switch off, a Jain user\'s level word still sets their level', async () => {
+    await setup({ envOver: { PREFS_ENABLED: 'false' } });
+    await say('flexible');
+    expect(userOf().strictness).toBe('flex');
+    expect(texts().at(-1)).toContain('set you to *Flexible*');
+  });
+});
+
+// ───────────────────────────────────────────────────────── community switch
+
+describe('switching community', () => {
+  it('BAPS → Jain clears the BAPS level (it means something different), on the restrictions path', async () => {
+    await setup({ users: [baseUser({ community: 'baps', strictness: 'strict' })], envOver: { PREFS_ENABLED: 'testers', PREFS_TESTERS: await hashPhone(PHONE) } });
+    await say("I'm Jain");
+    expect(userOf().community).toBe('jain');
+    expect(userOf().strictness).toBeNull();
+  });
+
+  it('…but not when the switch is off (the old path is unchanged)', async () => {
+    await setup({ users: [baseUser({ community: 'baps', strictness: 'strict' })], envOver: { PREFS_ENABLED: 'false' } });
+    await say("I'm Jain");
+    expect(userOf().community).toBe('jain');
+    expect(userOf().strictness).toBe('strict');
+  });
+
+  it('Jain → BAPS drops the personal list', async () => {
+    await setup({ users: [baseUser({ restrictions: ['potato'], restrictions_set_at: '2026-10-18T10:00:00Z' })] });
+    await say("I'm BAPS");
+    expect(userOf().community).toBe('baps');
+    expect(userOf().restrictions).toBeNull();
+    expect(userOf().restrictions_set_at).toBeNull();
+  });
+
+  it('Jain → BAPS with no list writes no restrictions column (safe before migration 004)', async () => {
+    await setup({ users: [baseUser()] });
+    backend.state.missingColumns = ['restrictions', 'restrictions_set_at'];
+    await say("I'm BAPS");
+    expect(userOf().community).toBe('baps'); // the update was not rejected whole
+  });
+});
+
+// ───────────────────────────────────────────────────────── language
+
+describe('language detection', () => {
+  it('Gujarati script sets the language; the offer comes in Gujarati', async () => {
+    await setup();
+    // A sentence with no extractable food word is "ambiguous", so the worker first
+    // asks Claude to route it (that call takes the first queued reply).
+    claudeSaid('{"journey":"food"}');
+    claudeSaid(NEW_USER_REPLY);
+    await say('શું બટાકા ખાવા સુરક્ષિત છે');
+    expect(userOf().language).toBe('gu');
+    expect(backend.state.sent.find((m) => m.type === 'interactive')?.button).toBe('મારી યાદી બનાવો');
+  });
+
+  it('Devanagari sets Hindi', async () => {
+    await setup();
+    await say('क्या आलू खा सकते हैं');
+    expect(userOf().language).toBe('hi');
+  });
+
+  it('English, romanized Hindi and a short "ok" never change it', async () => {
+    await setup({ users: [baseUser({ language: 'gu' })] });
+    await say('is rice ok?');
+    await say('kya yeh safe hai');
+    await say('ok');
+    expect(userOf().language).toBe('gu');
+  });
+
+  it('is not written at all while the switch is off', async () => {
+    await setup({ envOver: { PREFS_ENABLED: 'false' } });
+    await say('क्या आलू खा सकते हैं');
+    expect(userOf().language).toBe('en');
+  });
+});
+
+// ───────────────────────────────────────────────────────── events and details
+
+describe('events and the "details" keyword', () => {
+  it('strictness_set means "has a list" for a user on the restrictions path', async () => {
+    await setup({ users: [baseUser({ restrictions: [] })] });
+    await say('is rice ok?');
+    await setup({ users: [baseUser()] });
+    await say('is rice ok?');
+    const rows = backend.state.events.filter((e) => e.journey === 'food');
+    expect(rows[0].strictness_set).toBe(false); // new user, no list
+  });
+
+  it('a user with a list reports strictness_set true', async () => {
+    await setup({ users: [baseUser({ restrictions: ['potato'] })] });
+    await say('is rice ok?');
+    expect(backend.state.events.find((e) => e.journey === 'food').strictness_set).toBe(true);
+  });
+
+  it('"details" is the level explainer only on the level path', async () => {
+    await setup({ envOver: { PREFS_ENABLED: 'false' } });
+    await say('details');
+    expect(texts().at(-1)).toContain('Here\'s what each level means');
+    await setup();
+    await say('details');
+    expect(texts().join('\n')).not.toContain("what each level means");
+  });
+});

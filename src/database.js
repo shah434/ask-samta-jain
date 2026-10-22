@@ -7,9 +7,25 @@
 // ============================================
 
 import { hashPhone } from './utils.js';
+import { prefsRoutesEnabled } from './restrictions.js';
+import { deleteSessionsForPhone } from './prefs-session.js';
 
 const KV_USER_PREFIX = 'user:';
 const KV_USER_TTL = 86400; // 24h safety net — not the freshness mechanism
+
+// Profile fields that are always read fresh from Supabase (KV can be up to 60s
+// stale across edge locations) and that invalidate the KV copy when written.
+// ONE list: fetchProfile, updateUser and worker.js all use it.
+export const PROFILE_BASE_FIELDS = ['strictness', 'community', 'city', 'language'];
+// Added by migration 004. Only SELECTED when the preferences switch is not
+// "false" — a column the table lacks makes PostgREST reject the whole request,
+// and with the switch off nothing needs them, so code can ship before the
+// migration is run. (Writing them only ever happens from the form.)
+export const PROFILE_RESTRICTION_FIELDS = ['restrictions', 'restrictions_set_at'];
+export const PROFILE_SELECT_FIELDS = [...PROFILE_BASE_FIELDS, ...PROFILE_RESTRICTION_FIELDS];
+export function profileSelectFields(env) {
+  return prefsRoutesEnabled(env) ? PROFILE_SELECT_FIELDS : PROFILE_BASE_FIELDS;
+}
 
 // ── Private KV helpers ──────────────────────────────────────────────────────
 
@@ -63,13 +79,15 @@ async function mergeUserKVOnly(phone, fields, env) {
 // because KV eventual consistency means a write at one edge PoP may not be
 // visible at another PoP for up to 60s.
 // Returns:
-//   { exists: true, strictness, community, city, language } — user found
+//   { exists: true, strictness, community, city, language, (+ restrictions,
+//     restrictions_set_at when the preferences switch is on) } — user found
 //   { exists: false }                                        — no row (KV ghost)
 //   undefined                                                — fetch error
 export async function fetchProfile(phone, env) {
   try {
+    const fields = profileSelectFields(env);
     const res = await fetch(
-      `${env.SUPABASE_URL}/rest/v1/users?phone_number=eq.${encodeURIComponent(phone)}&select=strictness,community,city,language&limit=1`,
+      `${env.SUPABASE_URL}/rest/v1/users?phone_number=eq.${encodeURIComponent(phone)}&select=${fields.join(',')}&limit=1`,
       { headers: { apikey: env.SUPABASE_KEY, Authorization: `Bearer ${env.SUPABASE_KEY}` } }
     );
     const data = await res.json();
@@ -78,8 +96,10 @@ export async function fetchProfile(phone, env) {
       return undefined;
     }
     if (data.length === 0) return { exists: false };
-    const { strictness, community, city, language } = data[0];
-    return { exists: true, strictness, community, city, language };
+    const row = data[0];
+    const profile = { exists: true };
+    for (const f of fields) profile[f] = row[f];
+    return profile;
   } catch (err) {
     console.log(`[db] fetchProfile_error phone=${await hashPhone(phone)} err=${err.message}`);
     return undefined;
@@ -250,6 +270,10 @@ export async function deleteUser(phone, env) {
     console.log(`[cache] kv_delete_error phone=${await hashPhone(phone)} err=${err.message}`);
   }
 
+  // 3. Their preferences-form links. A link is a bearer credential: left behind,
+  // it would still write to the account recreated by their next message.
+  await deleteSessionsForPhone(phone, env);
+
   console.log(`[db] user_deleted phone=${await hashPhone(phone)}`);
 }
 
@@ -265,6 +289,36 @@ export async function invalidateUserKV(phone, env) {
     await env.KV.delete(`${KV_USER_PREFIX}${phone}`);
   } catch (err) {
     console.log(`[cache] kv_invalidate_error phone=${await hashPhone(phone)} err=${err.message}`);
+  }
+}
+
+// KV step shared by updateUser and updateUserVerified.
+// Profile fields (strictness, community, city, language, and the preferences
+// list) must invalidate KV entirely so the next getUser re-fetches fresh from
+// Supabase. KV eventual consistency means a merge at one edge PoP may not be
+// visible at another PoP for up to 60s, causing stale profile reads.
+// History/pending fields are low-stakes — a merge is fine and avoids the
+// extra Supabase read on the next message.
+const PROFILE_FIELDS = new Set(PROFILE_SELECT_FIELDS);
+
+async function syncKvAfterWrite(phone, fields, env) {
+  const touchesProfile = Object.keys(fields).some(k => PROFILE_FIELDS.has(k));
+  try {
+    if (touchesProfile) {
+      await env.KV.delete(`${KV_USER_PREFIX}${phone}`);
+    } else {
+      const cached = await env.KV.get(`${KV_USER_PREFIX}${phone}`);
+      if (cached) {
+        const user = JSON.parse(cached);
+        await env.KV.put(
+          `${KV_USER_PREFIX}${phone}`,
+          JSON.stringify({ ...user, ...fields }),
+          { expirationTtl: KV_USER_TTL }
+        );
+      }
+    }
+  } catch (err) {
+    console.log(`[cache] kv_update_error phone=${await hashPhone(phone)} err=${err.message}`);
   }
 }
 
@@ -287,31 +341,46 @@ export async function updateUser(phone, fields, env) {
     console.log(`[db] updateUser_error status=${patchRes.status} fields=${JSON.stringify(Object.keys(fields))} body=${errBody.slice(0,200)}`);
   }
 
-  // 2. KV update — strategy depends on what changed.
-  // Profile fields (strictness, community, city, language) must invalidate KV
-  // entirely so the next getUser re-fetches fresh from Supabase. KV eventual
-  // consistency means a merge at one edge PoP may not be visible at another
-  // PoP for up to 60s, causing stale profile reads.
-  // History/pending fields are low-stakes — a merge is fine and avoids the
-  // extra Supabase read on the next message.
-  const PROFILE_FIELDS = new Set(['strictness', 'community', 'city', 'language']);
-  const touchesProfile = Object.keys(fields).some(k => PROFILE_FIELDS.has(k));
+  // 2. KV update
+  await syncKvAfterWrite(phone, fields, env);
+}
 
+// Same write as updateUser, but it REPORTS the outcome: { ok, row }. updateUser
+// returns nothing and only logs a failed PATCH, so a caller that must never say
+// "Saved" unless it saved (the preferences form) cannot use it. `row` is the
+// row Supabase returned after the PATCH (Prefer: return=representation), or
+// null. ok is true only for a 2xx response that matched exactly one row.
+export async function updateUserVerified(phone, fields, env) {
+  let res;
   try {
-    if (touchesProfile) {
-      await env.KV.delete(`${KV_USER_PREFIX}${phone}`);
-    } else {
-      const cached = await env.KV.get(`${KV_USER_PREFIX}${phone}`);
-      if (cached) {
-        const user = JSON.parse(cached);
-        await env.KV.put(
-          `${KV_USER_PREFIX}${phone}`,
-          JSON.stringify({ ...user, ...fields }),
-          { expirationTtl: KV_USER_TTL }
-        );
+    res = await fetch(
+      `${env.SUPABASE_URL}/rest/v1/users?phone_number=eq.${encodeURIComponent(phone)}`,
+      {
+        method: 'PATCH',
+        headers: {
+          apikey: env.SUPABASE_KEY,
+          Authorization: `Bearer ${env.SUPABASE_KEY}`,
+          'Content-Type': 'application/json',
+          Prefer: 'return=representation',
+        },
+        body: JSON.stringify(fields),
       }
-    }
+    );
   } catch (err) {
-    console.log(`[cache] kv_update_error phone=${await hashPhone(phone)} err=${err.message}`);
+    console.log(`[db] updateUserVerified_error phone=${await hashPhone(phone)} err=${err.message}`);
+    return { ok: false, row: null };
   }
+  if (!res.ok) {
+    const errBody = await res.text();
+    console.log(`[db] updateUserVerified_error status=${res.status} fields=${JSON.stringify(Object.keys(fields))} body=${errBody.slice(0, 200)}`);
+    return { ok: false, row: null };
+  }
+  const rows = await res.json().catch(() => null);
+  const row = Array.isArray(rows) && rows.length === 1 ? rows[0] : null;
+  if (!row) {
+    console.log(`[db] updateUserVerified_no_row phone=${await hashPhone(phone)}`);
+    return { ok: false, row: null };
+  }
+  await syncKvAfterWrite(phone, fields, env);
+  return { ok: true, row };
 }

@@ -20,8 +20,16 @@ import {
   USE_CASE_MEDICINE,
   USE_CASE_FASTING,
   USE_CASE_CALENDAR,
+  CORE_IDENTITY_R,
+  RULES_JAIN_R,
+  USE_CASE_LABEL_SCAN_R,
+  USE_CASE_RESTAURANT_R,
+  USE_CASE_SUBSTITUTION_R,
+  USE_CASE_MEDICINE_R,
+  USE_CASE_FASTING_R,
 } from './prompts.js';
 import { labelFor } from './strictness.js';
+import { renderUserLists, usesRestrictions } from './restrictions.js';
 
 // All use cases joined once — this is the constant static block per community.
 const ALL_USE_CASES =
@@ -32,6 +40,32 @@ const ALL_USE_CASES =
   USE_CASE_MEDICINE +
   USE_CASE_FASTING +
   USE_CASE_CALENDAR;
+
+// Same, for a Jain user on the restrictions path (personal list, no levels).
+// Built from the level-free variants in prompts.js; GENERAL and CALENDAR carry
+// no level text and are shared as they are.
+const ALL_USE_CASES_R =
+  USE_CASE_GENERAL +
+  USE_CASE_LABEL_SCAN_R +
+  USE_CASE_RESTAURANT_R +
+  USE_CASE_SUBSTITUTION_R +
+  USE_CASE_MEDICINE_R +
+  USE_CASE_FASTING_R +
+  USE_CASE_CALENDAR;
+
+// Which Indian script a message is written in: 'gu' (Gujarati), 'hi'
+// (Devanagari: Hindi, Marathi, Sanskrit all read as Hindi here) or null.
+// At least 3 letters of the script are needed, so a stray symbol or emoji never
+// counts. Latin text always gives null: romanized Hindi/Gujarati ("kya yeh safe
+// hai") looks like English, and an English "ok" must never switch a stored
+// language back (the page's language buttons cover that case).
+export function detectIndicScript(text) {
+  const s = String(text ?? '');
+  const gu = (s.match(/[\u0A85-\u0AB9\u0ABE-\u0ACC]/g) || []).length;
+  const hi = (s.match(/[\u0905-\u0939\u093E-\u094C]/g) || []).length;
+  if (gu < 3 && hi < 3) return null;
+  return gu >= hi ? 'gu' : 'hi';
+}
 
 // Returns history as real conversation turns (oldest first) for the messages
 // array. The caller appends the current user message at the end.
@@ -134,12 +168,22 @@ export function fetchWithTimeout(url, options, ms) {
     .finally(() => clearTimeout(timer));
 }
 
-export function buildSystemPrompt(user, calendarData, sunData, searchSnippets = null) {
-  const rules = user.community === 'baps' ? RULES_BAPS : RULES_JAIN;
+// opts.prefsOn   — true when the restrictions path is on for this user (the
+//                  PREFS_ENABLED switch, computed once per message in worker.js).
+//                  Anything else keeps today's level path, byte for byte
+//                  (tests/prompt-baseline.test.js).
+// opts.noList    — restrictions path only: leave the user's list out of the
+//                  dynamic block (sunset, tithi: it would only cost tokens).
+//                  The static block is the same either way, so the cache is shared.
+export function buildSystemPrompt(user, calendarData, sunData, searchSnippets = null, opts = {}) {
+  const restrictionsOn = usesRestrictions(user, opts.prefsOn === true);
+  const rules = user.community === 'baps' ? RULES_BAPS : (restrictionsOn ? RULES_JAIN_R : RULES_JAIN);
 
   // STATIC content — cached by Anthropic.
   // Always identical for the same community → reliable cache hits.
-  const staticContent = CORE_IDENTITY + rules + ALL_USE_CASES;
+  const staticContent = restrictionsOn
+    ? CORE_IDENTITY_R + rules + ALL_USE_CASES_R
+    : CORE_IDENTITY + rules + ALL_USE_CASES;
 
   // DYNAMIC content — changes per message, never cached.
   const userTz = user.timezone || 'America/New_York';
@@ -151,11 +195,14 @@ export function buildSystemPrompt(user, calendarData, sunData, searchSnippets = 
     day: 'numeric'
   });
 
+  const strictnessBlock = restrictionsOn
+    ? (opts.noList ? '' : `${renderUserLists(user)}\n`)
+    : `Strictness: ${labelFor(user.strictness)}\n`;
+
   const profile = `
 CURRENT USER PROFILE:
 Community: ${user.community || 'jain'}
-Strictness: ${labelFor(user.strictness)}
-Language: ${user.language || 'en'}
+${strictnessBlock}Language: ${user.language || 'en'}
 Observance: ${user.observance || 'none'}
 City: ${user.city || 'not set'}
 Today's date: ${today}`;
@@ -169,7 +216,7 @@ HISTORY WARNING: Conversation history may reference tithis from previous days. T
   const sun    = sunData        ? `\n${sunData}`        : '';
   const search = searchSnippets ? `\n${searchSnippets}` : '';
 
-  const strictnessReminder = !user.strictness
+  const strictnessReminder = !restrictionsOn && !user.strictness
     ? `\nSTRICTNESS OVERRIDE: This user has NO strictness set. Do NOT assume a level. For any strictness-sensitive verdict (food or label scan), give the single threshold answer ("safe at <Level> and more relaxed; not permitted at stricter levels") instead of one flat verdict, and end the message with the hidden marker MULTILEVEL:true on its own line. If every ingredient is safe at all five levels, or something is never permitted at any level, give one clean verdict and do NOT emit the marker.
 CRITICAL: Do NOT write any numbered level menu, "Which level fits you best?", or list of strictness options. The system appends that automatically after your response. Any such list you write will be deleted before sending and wastes tokens.`
     : '';

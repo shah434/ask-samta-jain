@@ -5,11 +5,15 @@ import { formatEventsForClaude } from './calendar.js';
 import { callClaude, CLAUDE_UNAVAILABLE } from './claude.js';
 import { sendMessage } from './whatsapp.js';
 import { updateUser } from './database.js';
-import { buildSystemPrompt, buildHistoryMessages, buildHistoryUpdate, stripTags, stripLevelMenu, stripLeadingFalseVerdict, verdictFooter } from './utils.js';
+import { buildSystemPrompt, buildHistoryMessages, buildHistoryUpdate, verdictFooter } from './utils.js';
 import { searchProductIngredients } from './search.js';
 import { serializePending, readPending } from './pending.js';
 import { getStrictnessQuestion } from './onboarding.js';
-import { labelFor, ORDINAL, LEVELS, shouldAskStrictness } from './strictness.js';
+import { shouldAskStrictness } from './strictness.js';
+import { applyVerdictGuards } from './verdict-guards.js';
+import { usesRestrictions, effectiveRestrictions, shouldOfferForm } from './restrictions.js';
+import { sendPrefsButton } from './prefs-offer.js';
+import { normalizeLang, t } from './prefs-strings.js';
 
 const TITHI_CLAIM_PATTERNS = [
   /\btoday\s+is\s+(a\s+)?(?:beej|bij|chaturdashi|chaumasi|paryushan(?:a)?|ekadashi|atthai|attham|chhath|punam|ashtami|nom|amavasya|purnima|fast day|tithi)\b/i,
@@ -22,9 +26,12 @@ function isLikelyGreeting(text) {
   return /^(hi|hello|hey|jai jinendra|namaste|hola)\b/i.test((text || '').trim());
 }
 
-// context = { messageType, imagePromise, calendarEvents, t0, ctx }
+// context = { messageType, imagePromise, calendarEvents, t0, ctx, prefsOn }
+// prefsOn: the PREFS_ENABLED switch for this user (worker.js); absent means off.
 export async function handleRebuildFood(phone, text, user, intent, env, context) {
-  const { messageType, imagePromise, calendarEvents, t0, ctx } = context;
+  const { messageType, imagePromise, calendarEvents, t0, ctx, prefsOn } = context;
+  // Jain restrictions path (personal list) vs today's level path.
+  const restrictionsOn = usesRestrictions(user, prefsOn === true);
 
   // -- Calendar data ---------------------------------------------------------
   // Only Jain users need it, and only when the query touches fasting/tithi/today.
@@ -49,7 +56,7 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
 
   // Built once and reused across all paths. Branch B reassigns after search
   // results are available; text path uses this directly.
-  let system = buildSystemPrompt(user, calendarData, '', null);
+  let system = buildSystemPrompt(user, calendarData, '', null, { prefsOn: prefsOn === true });
 
   if (messageType === 'image') {
     try {
@@ -133,7 +140,7 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
           `User sent a photo of the product front (no ingredient list visible).\n` +
           `Web snippets retrieved to identify ingredients:\n\n${snippets}\n\n` +
           `Use these to identify likely ingredients. If no clear ingredient list, ask for the back label. Do not invent ingredients.`;
-        system = buildSystemPrompt(user, calendarData, '', searchSnippets);
+        system = buildSystemPrompt(user, calendarData, '', searchSnippets, { prefsOn: prefsOn === true });
         claudeMessages = [{
           role: 'user',
           content: text || `Please check if ${productName} is safe for my diet based on the search results provided.`
@@ -170,132 +177,11 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   // MULTILEVEL marker: the prompt emits this for an unset user when the verdict
   // is level-dependent. Detect before stripping — it drives the reactive ask.
   const multiLevelVerdict = /MULTILEVEL:\s*true/i.test(response);
+  // Restrictions path: the new-user marker ("I wrote a ⚠️ not-everyone-avoids-this
+  // line for someone with no list yet"). Read BEFORE the guards strip it.
+  const offerMarker = restrictionsOn && /PREFS_OFFER:\s*true/i.test(response);
 
-  let cleanResponse = stripTags(response)
-    .replace(/TODAY_IS_TITHI:\s*(true|false)/gi, '')
-    .replace(/TODAY_TITHI_NAME:.*$/gim, '')
-    .replace(/^.*MULTILEVEL:\s*true.*$/gim, '')
-    .trim();
-
-  // For unset users: Claude sometimes leads with ✋ NOT SAFE (wrong — treating
-  // a level-dependent food like alcohol as always-banned) then self-corrects to
-  // the proper threshold line. Strip the false opening, keep the threshold.
-  if (!user.strictness) {
-    // Leading false NOT SAFE followed by a threshold line (e.g. alcohol bug).
-    cleanResponse = stripLeadingFalseVerdict(cleanResponse);
-    // Transition phrases Claude adds when it knows strictness is unset:
-    // "Since your strictness isn't set yet, here's where this falls: ✅ SAFE…"
-    // Strip just the preamble clause, leave the threshold line intact.
-    cleanResponse = cleanResponse
-      .replace(/^[^\n]*\bstrictness(?:\s+isn?'?t?\s+set|'?s\s+not\s+set|\s+is(?:n'?t)?\s+set)\b[^:—]*[:—]\s*/im, '')
-      .trim();
-  }
-
-  // Suppress any level menu Claude generated itself — the prompt tells it the
-  // system appends that question, but it sometimes adds its own. We own the ask
-  // (capped below), so strip Claude's unconditionally, or a menu would keep
-  // appearing even after the cap. Our question is appended later, untouched.
-  cleanResponse = stripLevelMenu(cleanResponse);
-
-  // Guard: ⚠️ UNCERTAIN header but a ✗ line exists → always-banned ingredient
-  // present. Claude sometimes picks UNCERTAIN when an uncertain ingredient
-  // (natural flavors) co-exists with an always-banned one (gelatin), letting the
-  // uncertain item "win" the header. Always-banned beats uncertain — upgrade.
-  if (/^⚠️\s*UNCERTAIN/i.test(cleanResponse.trimStart()) && /^✗/m.test(cleanResponse)) {
-    cleanResponse = cleanResponse.replace(/^⚠️\s*UNCERTAIN/, '✋ NOT SAFE');
-    console.log('[verdict] upgraded UNCERTAIN→NOT SAFE: always-banned ✗ ingredient present');
-  }
-
-  // Gap 1: ✅ SAFE header + ✗ ingredient line (unset user) → must be NOT SAFE.
-  // The hasSafeVerdict block below covers set users; unset users were unguarded.
-  // ✗ at line-start is exclusively a label-scan ingredient marker — no false-positive risk.
-  //
-  // Gap 2: ✅ SAFE header + ⚠️ ingredient line (unset user) → must be UNCERTAIN.
-  // ⚠️ appears in general responses too (warnings, notes), so this guard requires the
-  // *Ingredients:* header to confirm we're actually in a label scan format.
-  if (!user.strictness && /^✅\s*SAFE/i.test(cleanResponse.trimStart())) {
-    if (/^✗/m.test(cleanResponse)) {
-      cleanResponse = cleanResponse.replace(/^✅\s*SAFE/, '✋ NOT SAFE');
-      console.log('[verdict] upgraded SAFE→NOT SAFE (unset): ✗ ingredient present');
-    } else if (/^\*Ingredients:\*\s*$/m.test(cleanResponse) && /^⚠️/m.test(cleanResponse)) {
-      cleanResponse = cleanResponse.replace(/^✅\s*SAFE/, '⚠️ UNCERTAIN');
-      console.log('[verdict] upgraded SAFE→UNCERTAIN (unset): ⚠️ ingredient in label scan');
-    }
-  }
-
-  // -- Verdict correction -------------------------------------------------------
-  // Runs only when strictness is set (we know the user's actual level).
-  if (user.strictness) {
-    const lvl = user.strictness; // canonical key, e.g. 'flex' | 'very_strict'
-    // The prompt refers to levels by their label ("Flex", "Very Strict"). Match
-    // either the label or the raw key so corrections fire regardless of phrasing.
-    const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const lvlAlt = `(?:${esc(labelFor(lvl))}|${esc(lvl)})`;
-
-    // Case 1: Claude self-corrected — wrote ✋ NOT SAFE but closing line confirms it's safe.
-    // Flip verdict, fix all ✗ ingredient lines, strip the correction paragraph.
-    const hasNotSafeVerdict = /^✋\s*NOT SAFE/i.test(cleanResponse.trimStart());
-    const selfCorrectionLine = /\n[^\n]*\b(?:safe for you overall|this is safe for you|are allowed[^.]*safe)\b[^\n]*$/i;
-    if (hasNotSafeVerdict && selfCorrectionLine.test(cleanResponse)) {
-      cleanResponse = cleanResponse
-        .replace(/✋\s*NOT SAFE/, '✅ SAFE')
-        .replace(/^✗([^\n]*)/gm, '✓$1')
-        .replace(selfCorrectionLine, '')
-        .trim();
-      cleanResponse += '\nAll good 🙏🏾';
-      console.log(`[verdict] self_correction detected, corrected not_safe→safe strictness=${lvl}`);
-    }
-
-    // Fix contradictory lines: ✓ symbol but body says "not permitted at [level]".
-    cleanResponse = cleanResponse.replace(
-      /^✓([^\n]*\bnot permitted at\b[^\n]*)$/gm, '✗$1'
-    );
-
-    // Case 2: Claude pre-decided ✅ SAFE but correctly flagged an ingredient below.
-    const hasSafeVerdict = /^✅\s*SAFE/i.test(cleanResponse.trimStart());
-
-    // Bug fix: allow optional words between "at" and the level name
-    // e.g. "not permitted at your Moderate level" would previously not match.
-    const notPermittedHere =
-      new RegExp(`not permitted at (?:\\w+ )?${lvlAlt}`, 'i').test(cleanResponse) ||
-      new RegExp(`not (?:safe|allowed) at (?:\\w+ )?${lvlAlt}`, 'i').test(cleanResponse);
-
-    // Bug fix: detect when Claude names a threshold more relaxed than the user's level,
-    // meaning the food is NOT permitted at the user's current level.
-    // e.g. "Eggs are permitted at Relaxed" for a Flex user → eggs are NOT safe at Flex.
-    const moreRelaxedLabels = LEVELS
-      .filter(k => ORDINAL[k] > ORDINAL[lvl])
-      .map(k => labelFor(k).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-    const permittedAtMoreRelaxed = moreRelaxedLabels.length > 0 && (() => {
-      const lbls = moreRelaxedLabels.join('|');
-      return (
-        new RegExp(`\\bonly(?:\\s+(?:permitted|allowed))?\\s+at\\s+(?:${lbls})\\b`, 'i').test(cleanResponse) ||
-        new RegExp(`\\b(?:permitted|allowed)\\s+only\\s+at\\s+(?:${lbls})\\b`, 'i').test(cleanResponse) ||
-        new RegExp(`\\bpermitted at\\s+(?:${lbls})\\b`, 'i').test(cleanResponse)
-      );
-    })();
-
-    const hasFlaggedIngredient =
-      /^✗/m.test(cleanResponse) ||
-      notPermittedHere ||
-      new RegExp(`at ${lvlAlt}[^.]*not be permitted`, 'i').test(cleanResponse) ||
-      new RegExp(`at ${lvlAlt}[^.]*not safe`, 'i').test(cleanResponse) ||
-      new RegExp(`at ${lvlAlt}[^.]*would not`, 'i').test(cleanResponse) ||
-      /i.?d skip this/i.test(cleanResponse) ||
-      permittedAtMoreRelaxed;
-    if (hasSafeVerdict && hasFlaggedIngredient) {
-      cleanResponse = cleanResponse.replace(/✅\s*SAFE/, '✋ NOT SAFE');
-      console.log(`[verdict] corrected safe→not_safe strictness=${lvl} permittedAtMoreRelaxed=${permittedAtMoreRelaxed}`);
-    }
-  }
-
-  // Strip self-correction blocks: Claude writes "Wait — [reason]\n\n[full corrected response]".
-  // Keep only the corrected version after the "Wait" paragraph.
-  const waitMatch = cleanResponse.match(/\nWait[—–\-][^\n]*\n\n((?:✋|✅|⚠️)[\s\S]+)/i);
-  if (waitMatch) {
-    cleanResponse = waitMatch[1].trim();
-    console.log('[response] stripped self-correction block');
-  }
+  let cleanResponse = applyVerdictGuards(response, user, { log: (line) => console.log(line), restrictions: restrictionsOn });
 
 
   // -- Scan log (image only) --------------------------------------------------
@@ -334,7 +220,9 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   const responseIsAlwaysBanned = /^✋\s*NOT SAFE/i.test(cleanResponse.trimStart());
 
   const askCount = user.strictness_ask_count || 0;
-  const needsStrictnessAsk = shouldAskStrictness({
+  // The numbered level question belongs to the level path only. A Jain user on
+  // the restrictions path gets a button to the form instead (below), never this.
+  const needsStrictnessAsk = !restrictionsOn && shouldAskStrictness({
     strictnessSet: !!user.strictness,
     multiLevelVerdict: multiLevelVerdict && !responseIsAlwaysBanned,
     askCount,
@@ -367,6 +255,27 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
     env.BOT_WA_LINK
   );
   await sendMessage(phone, tithiFact + cleanResponse + footer, env);
+
+  // -- New-user offer (restrictions path) --------------------------------------
+  // After the verdict, one button to set their list: only for a user with no list
+  // yet, only when the reply was list-dependent, never after a definitive NOT SAFE,
+  // and at most STRICTNESS_ASK_MAX times in their life. If no link can be made,
+  // nothing is sent (a "tap below" with nothing below is a dead end).
+  if (restrictionsOn && shouldOfferForm({
+    answered: effectiveRestrictions(user).answered,
+    offerMarker,
+    isAlwaysBanned: responseIsAlwaysBanned,
+    askCount,
+    isFasting: intent.prompt_blocks.includes('fasting'),
+    isGreeting: isLikelyGreeting(text),
+  })) {
+    await updateUser(phone, { strictness_ask_count: askCount + 1 }, env);
+    await sendPrefsButton(phone, user, env, ctx, {
+      bodyText: t(normalizeLang(user.language), 'offer_body'),
+      buttonKey: 'offer_button',
+      noLinkText: null,
+    });
+  }
 
   // -- Food follow-up pending ------------------------------------------------
   // Set when Claude ended with a question OR generated a numbered menu.

@@ -77,6 +77,15 @@ const RE_STRICTNESS_UPDATE = new RegExp(
   'i',
 );
 const RE_BARE_LEVEL = new RegExp(`^(${LEVEL_WORD_PATTERN})[.!?]*$`, 'i');
+// "my profile", "what do I avoid" — show the user's personal list. Anchored at
+// both ends so a food question ("what should I avoid on ekadashi?") never matches.
+const PROFILE_NOUNS = '(?:profile|preferences?|restrictions?|settings|list|dietary list)';
+const RE_PROFILE_VIEW = new RegExp(
+  `^(?:(?:show|see|view|check)\\s+(?:me\\s+)?my\\s+${PROFILE_NOUNS}|my\\s+${PROFILE_NOUNS}|(?:profile|preferences?)|what(?:'s|\\s+is|\\s+are)\\s+my\\s+${PROFILE_NOUNS}|what\\s+(?:do|am)\\s+i\\s+avoid(?:ing)?|what\\s+(?:do|are)\\s+you\\s+(?:flag|flagging)(?:\\s+for\\s+me)?)[?.!\\s]*$`,
+  'i',
+);
+// "change my preferences / list / restrictions / strictness" (no level word).
+const RE_CHANGE_PREFS = /^(?:please\s+)?(?:change|update|edit|reset|redo|fix)\s+(?:my\s+)?(?:preferences?|restrictions?|list|settings|strictness|dietary list)[?.!\s]*$/i;
 // Anchored at both ends so "I'm Jain, can I eat X?" doesn't fire.
 const RE_COMMUNITY_UPDATE = /^(?:i'?m|i am|make me|set (?:my community )?to|switch (?:my community|me) to|change (?:my community|me) to|i follow)\s+(?:a\s+)?(baps|jain)[?.!]*$/i;
 
@@ -256,6 +265,21 @@ export function classify(message, hasImage = false) {
     if (levelKey) {
       intent.journey = 'profile_update';
       intent.params.strictness_level = levelKey;
+      intent.prompt_blocks = [];
+      return intent;
+    }
+    // Show or change the personal list. Both route to profile_update with a
+    // param; the handler decides (it knows the user's community, classify does
+    // not) and falls through unchanged for anyone not on the restrictions path.
+    if (RE_PROFILE_VIEW.test(text)) {
+      intent.journey = 'profile_update';
+      intent.params.show_profile = true;
+      intent.prompt_blocks = [];
+      return intent;
+    }
+    if (RE_CHANGE_PREFS.test(text)) {
+      intent.journey = 'profile_update';
+      intent.params.change_prefs = true;
       intent.prompt_blocks = [];
       return intent;
     }

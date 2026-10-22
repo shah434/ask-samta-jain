@@ -1,0 +1,353 @@
+// ============================================
+// restrictions.js — what a Jain user avoids, as a SET of ingredient categories.
+//
+// Replaces the three nested strictness levels on the Jain path
+// (docs/SPEC_INGREDIENT_RESTRICTIONS_2026-10-18.md). BAPS keeps the levels in
+// strictness.js, which this file imports from rather than copies, so there is
+// one source of truth for the food categories.
+//
+// Pure logic: no I/O, no env reads except the explicit `env` argument to
+// prefsEnabledFor. Everything on the Jain path asks effectiveRestrictions()
+// what the user avoids — nothing else reads user.strictness or
+// user.restrictions directly.
+// ============================================
+
+import { THRESHOLD, MEMBERS, LEVELS, ORDINAL, isValidLevel, parseStrictnessInput, STRICTNESS_ASK_MAX } from './strictness.js';
+
+// Always enforced for everyone. Never stored on the user, never a checkbox.
+export const LOCKED = ['meat_fish', 'animal_derived', 'eggs', 'alcohol'];
+
+// What the form lists, in page order, in three groups.
+//
+// FOOD_KEYS are foods the user can say they do not eat. The first nine differ
+// between the old levels; the last three ("also avoid") are permitted at every
+// level today and default to not avoided. ginger_turmeric splits in two: dried
+// powder is permitted for everyone (no checkbox), so only the fresh root is
+// editable.
+//
+// WARNING_KEYS are not foods — they switch on a warning or a reminder that the
+// old prompt tied to the level (RULES_JAIN: "EATING AFTER SUNSET", "MILK MIXED
+// WITH PULSES", and the Tier 2/3 "source unconfirmed" items). They are stored
+// in the same list so one write carries the whole profile, but the prompt treats
+// them separately (a warning is never a "not permitted" verdict).
+export const FOOD_KEYS = [
+  'onion_garlic', 'potato', 'mushroom', 'honey',
+  'other_root_veg', 'brinjal_figs', 'yeast', 'sprouted_pulses',
+  'fresh_ginger_turmeric',
+  'dairy', 'leafy_veg', 'multi_seed_fruit',
+];
+export const WARNING_KEYS = ['unclear_source', 'eating_after_sunset', 'milk_with_pulses'];
+export const EDITABLE = [...FOOD_KEYS, ...WARNING_KEYS];
+
+const EDITABLE_SET = new Set(EDITABLE);
+const FOOD_SET = new Set(FOOD_KEYS);
+
+export function isEditable(key) {
+  return EDITABLE_SET.has(key);
+}
+
+// The old nested-level rule, per editable key: allowed iff userOrdinal >=
+// threshold. Built from strictness.js's THRESHOLD, never retyped here.
+// Used ONLY to derive a list from an existing user's level (and for
+// fallbackLevel); never shown to users.
+// The three warning keys are not in strictness.js; their thresholds are read off
+// the old prompt text (src/prompts.js, RULES_JAIN) and use the same rule
+// (avoided iff userOrdinal < threshold):
+//   unclear_source      3  natural flavors, vitamin D3/lanolin, magnesium
+//                          stearate and the Tier 2 E-numbers were flagged at
+//                          Strict AND Moderate, permitted at Flexible
+//   eating_after_sunset 2  Strict raised it proactively; Moderate only if asked;
+//                          Flexible never
+//   milk_with_pulses    2  Strict flagged it if relevant; the others did not
+const WARNING_THRESHOLD = {
+  unclear_source: 3,
+  eating_after_sunset: 2,
+  milk_with_pulses: 2,
+};
+
+export const LEVEL_PRESET_THRESHOLD = (() => {
+  const t = {};
+  for (const key of EDITABLE) {
+    if (key === 'fresh_ginger_turmeric') t[key] = THRESHOLD.ginger_turmeric.fresh;
+    else if (key in WARNING_THRESHOLD) t[key] = WARNING_THRESHOLD[key];
+    else t[key] = THRESHOLD[key];
+  }
+  return t;
+})();
+
+// The editable keys a given level avoids: every key whose threshold is above
+// the level's ordinal (so a stricter level avoids a superset of a looser one).
+// Returns a Set; an unknown level yields an empty Set.
+export function deriveFromLevel(level) {
+  const ord = ORDINAL[level];
+  const out = new Set();
+  if (!ord) return out;
+  for (const key of EDITABLE) {
+    if (LEVEL_PRESET_THRESHOLD[key] > ord) out.add(key);
+  }
+  return out;
+}
+
+// Stored `restrictions` can arrive as an array (Supabase jsonb, KV) or, if a
+// layer double-encoded it, as a JSON string. Anything else is "not an answer".
+// Returns an array of strings, or null when there is no stored answer.
+// [] is a REAL answer (user avoids nothing beyond LOCKED) and must stay [].
+function readStored(raw) {
+  let v = raw;
+  if (typeof v === 'string') {
+    try { v = JSON.parse(v); } catch { return null; }
+  }
+  if (!Array.isArray(v)) return null;
+  return v.filter((x) => typeof x === 'string');
+}
+
+// Legacy level values: the old 5-level model stored 'very_strict' / 'relaxed'
+// etc. parseStrictnessInput already maps those words (with spaces or dashes);
+// underscores are normalised here so a stored 'very_strict' still resolves.
+function levelOf(strictness) {
+  if (strictness == null || strictness === '') return null;
+  const text = String(strictness).replace(/_/g, ' ');
+  const level = parseStrictnessInput(text);
+  return level && isValidLevel(level) ? level : null;
+}
+
+// THE function. Resolution order:
+//   1. user.restrictions is an array  -> source 'form', answered
+//   2. else user.strictness is a level -> derive from it, source 'level', answered
+//      (this is what keeps existing users' verdicts unchanged on deploy)
+//   3. else                            -> source 'none', NOT answered
+// `all` is the set of foods not permitted for this user (locked + ticked foods);
+// warnings are deliberately not in it — a warning never produces a ✗.
+// Unknown or locked keys inside a stored array are dropped silently on read.
+export function effectiveRestrictions(user) {
+  const stored = readStored(user?.restrictions);
+  let avoided;
+  let source;
+  let answered;
+
+  if (stored) {
+    avoided = new Set(stored.filter(isEditable));
+    source = 'form';
+    answered = true;
+  } else {
+    const level = levelOf(user?.strictness);
+    if (level) {
+      avoided = deriveFromLevel(level);
+      source = 'level';
+      answered = true;
+    } else {
+      avoided = new Set();
+      source = 'none';
+      answered = false;
+    }
+  }
+
+  const foods = new Set([...avoided].filter((k) => FOOD_SET.has(k)));
+  const warnings = new Set([...avoided].filter((k) => !FOOD_SET.has(k)));
+
+  return {
+    answered,
+    avoided,                              // everything the user ticked (foods + warnings)
+    foods,                                // ticked foods only
+    warnings,                             // ticked warnings/reminders only
+    all: new Set([...LOCKED, ...foods]),  // every food that is NOT permitted for this user
+    source,
+  };
+}
+
+// Rollback safety net, written to users.strictness on every form save: the
+// LOOSEST level whose derived set still contains everything the user avoids.
+// That level is at least as strict as their list, so turning the feature off
+// can never make anyone's verdicts more lenient than what they chose. If no
+// level covers the list (e.g. the user avoids dairy), 'strict'.
+// Never shown to the user and never read while the feature is on.
+export function fallbackLevel(list) {
+  const wanted = [...new Set(list || [])].filter(isEditable);
+  const looseToStrict = [...LEVELS].reverse(); // flex, moderate, strict
+  for (const level of looseToStrict) {
+    const derived = deriveFromLevel(level);
+    if (wanted.every((key) => derived.has(key))) return level;
+  }
+  return 'strict';
+}
+
+// PREFS_ENABLED: "false" (off for everyone, the default), "testers" (only phone
+// hashes listed in PREFS_TESTERS, comma-separated), "true" (everyone).
+// Anything else, or absence, means off. Read here and nowhere else.
+export function prefsEnabledFor(env, phoneHash) {
+  const mode = String(env?.PREFS_ENABLED ?? 'false').trim().toLowerCase();
+  if (mode === 'true') return true;
+  if (mode === 'testers') {
+    if (!phoneHash) return false;
+    const testers = String(env?.PREFS_TESTERS ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return testers.includes(phoneHash);
+  }
+  return false;
+}
+
+// The new-user offer: append the "set your list" button to this reply?
+// The prompt tells Claude to end with PREFS_OFFER:true only when it wrote a ⚠️
+// "not everyone avoids this" line for a user whose list is not set. We still
+// check everything else ourselves: never after a definitive NOT SAFE (the
+// always-flagged foods fail for everyone, so their list is irrelevant), never
+// during a fasting answer or a bare greeting, and at most STRICTNESS_ASK_MAX
+// times in a user's life (the existing strictness_ask_count is reused as the
+// counter), so nobody is nagged.
+export function shouldOfferForm({ answered, offerMarker, isAlwaysBanned = false, askCount = 0, isFasting = false, isGreeting = false }) {
+  return (
+    !answered &&
+    !!offerMarker &&
+    !isAlwaysBanned &&
+    askCount < STRICTNESS_ASK_MAX &&
+    !isFasting &&
+    !isGreeting
+  );
+}
+
+// Are the form routes and the new profile columns in play at all? True for
+// "true" and "testers", false for "false"/absent. Used to answer 404 on the
+// routes and to decide whether the profile refresh may SELECT the new columns
+// (so code can ship before migration 004 runs, as long as the switch is off).
+export function prefsRoutesEnabled(env) {
+  const mode = String(env?.PREFS_ENABLED ?? 'false').trim().toLowerCase();
+  return mode === 'true' || mode === 'testers';
+}
+
+// The one split between the two systems. BAPS (and everyone, when the switch
+// is off) stays on the level path. A missing community means Jain, matching
+// the default community everywhere else.
+export function usesRestrictions(user, prefsOn) {
+  return prefsOn === true && (user?.community || 'jain') !== 'baps';
+}
+
+// ── Prompt rendering ───────────────────────────────────────────────────────
+// Text only; no I/O. The long prose around these lives in prompts.js (all
+// dietary text is edited there). These generators exist so the category list in
+// the prompt can never drift from the catalog above.
+
+// Bump on any rule change. Embedded in the cached prompt block so a deploy
+// busts the shared cache instead of serving stale rules.
+export const RESTRICTIONS_RULESET_VERSION = 'jain-v7';
+
+// The nine foods that differ between people. Only these make a NEW user's
+// verdict "depends on your list" (spec §6.4); dairy, leafy vegetables and
+// multi-seeded fruit are fine for everyone unless the user opted to avoid them.
+export const LEVEL_DEPENDENT_FOODS = FOOD_KEYS.slice(0, 9);
+
+// The form's three food/warning groups, in page order (spec §7.2).
+export const FORM_GROUPS = [
+  { id: 'avoid', titleKey: 'avoid_heading', keys: FOOD_KEYS.slice(0, 9) },
+  { id: 'also',  titleKey: 'also_heading',  keys: FOOD_KEYS.slice(9) },
+  { id: 'warn',  titleKey: 'warn_heading',  keys: WARNING_KEYS },
+];
+
+export const LABEL = {
+  onion_garlic: 'Onion & garlic',
+  potato: 'Potato',
+  mushroom: 'Mushrooms',
+  honey: 'Honey',
+  other_root_veg: 'Other root vegetables',
+  brinjal_figs: 'Brinjal/eggplant & figs',
+  yeast: 'Yeast & fermented foods',
+  sprouted_pulses: 'Sprouted pulses',
+  fresh_ginger_turmeric: 'Fresh ginger & turmeric root',
+  dairy: 'Dairy',
+  leafy_veg: 'Leafy vegetables',
+  multi_seed_fruit: 'Multi-seeded fruits',
+  unclear_source: 'Unclear-source ingredients',
+  eating_after_sunset: 'Eating after sunset',
+  milk_with_pulses: 'Milk mixed with pulses',
+};
+
+// What each food category covers. Same wording as strictness.js's
+// renderJainRules() so nothing the old prompt listed is lost; the three
+// member lists come straight from MEMBERS.
+export const CATEGORY_TEXT = {
+  onion_garlic: 'Onion & garlic (all forms — powder, extract, flakes)',
+  potato: 'Potato (including starch, chips, flour)',
+  mushroom: 'Mushrooms / fungi',
+  honey: 'Honey',
+  other_root_veg: `Other root vegetables (${MEMBERS.other_root_veg})`,
+  brinjal_figs: 'Brinjal/eggplant & figs',
+  yeast: 'Yeast & fermented foods (yeast extract, vinegar, idli/dosa batter, soy sauce, pickles)',
+  sprouted_pulses: 'Sprouted pulses',
+  fresh_ginger_turmeric: 'Fresh ginger & turmeric root (dried powder is always permitted)',
+  dairy: 'Dairy (milk, paneer, ghee, curd, butter, cream)',
+  leafy_veg: `Leafy vegetables (${MEMBERS.leafy_veg})`,
+  multi_seed_fruit: `Multi-seeded fruits (${MEMBERS.multi_seed_fruit})`,
+};
+
+export const WARNING_TEXT = {
+  unclear_source: 'natural flavors, vitamin D3 / lanolin, magnesium stearate and the Tier 2 E-numbers: uncertain when ON, a heads-up line when OFF',
+  eating_after_sunset: 'raise it proactively when relevant when ON, only if asked when OFF',
+  milk_with_pulses: 'flag it if relevant when ON, do not raise it when OFF',
+};
+
+const LOCKED_LINE = 'meat & fish, animal-derived ingredients (gelatin, rennet, isinglass, cochineal/carmine, shellac, bone phosphate), eggs, alcohol';
+
+// The static (cached) rules block for a Jain user on the restrictions path.
+export function renderRestrictionRules() {
+  const cats = FOOD_KEYS.map((k) => `- ${CATEGORY_TEXT[k]}`).join('\n');
+  const warns = WARNING_KEYS.map((k) => `- ${LABEL[k]}: ${WARNING_TEXT[k]}`).join('\n');
+  return `
+JAIN DIETARY RULES — EACH USER HAS A PERSONAL LIST
+Every user chooses what they avoid. It is shown in the profile below under
+THIS USER AVOIDS. A food is NOT PERMITTED for a user only if it is in the
+ALWAYS NOT PERMITTED list, or in a category that user avoids. Everything else is
+fine for that user. Give ONE verdict for the user's own list.
+
+ALWAYS NOT PERMITTED — every user, no exceptions:
+- Meat & fish (and fish sauce, oyster sauce, anchovy, lard, tallow, suet)
+- Animal-derived products: gelatin, rennet (non-microbial), isinglass,
+  cochineal/carmine, shellac, bone phosphate
+- Eggs
+- Alcohol
+
+CATEGORIES A USER MAY AVOID — judge a food against a category ONLY when the
+profile lists it under THIS USER AVOIDS (otherwise the user eats it freely):
+${cats}
+
+WARNINGS A USER MAY TURN ON — these never make a food NOT PERMITTED:
+${warns}
+
+DERIVATIVES RULE: powders, starches, extracts, flours, juices, dried/dehydrated
+forms are treated EXACTLY like the whole food (potato starch = potato, onion
+powder = onion, garlic extract = garlic, beet powder = beetroot). The ONLY
+exception is dried ginger/turmeric powder (always permitted) vs fresh root. If a
+compound ingredient lists a food the user avoids in parentheses, the whole
+compound fails for that user.
+`.trim();
+}
+
+const LIST_RULES = [
+  'Judge ONLY against the lists above. Do not apply rules the user has not ticked, even if you know a Jain tradition avoids that food.',
+  'Ignore any level names (Strict, Moderate, Flexible) in earlier messages; judge only against the lists above.',
+];
+
+// The per-user block for the dynamic (uncached) part of the prompt.
+export function renderUserLists(user) {
+  const r = effectiveRestrictions(user);
+  if (!r.answered) {
+    return [
+      "THIS USER'S LIST: NOT SET YET (new user). Follow the NEW USER rules in the label scan section.",
+      `ALWAYS NOT PERMITTED (everyone): ${LOCKED_LINE}`,
+      LIST_RULES[1],
+    ].join('\n');
+  }
+  const names = (set, keys) => keys.filter((k) => set.has(k)).map((k) => LABEL[k]);
+  const avoided = names(r.foods, FOOD_KEYS);
+  const eats = FOOD_KEYS.filter((k) => !r.foods.has(k)).map((k) => LABEL[k]);
+  const on = names(r.warnings, WARNING_KEYS);
+  const off = WARNING_KEYS.filter((k) => !r.warnings.has(k)).map((k) => LABEL[k]);
+  return [
+    `THIS USER AVOIDS: ${avoided.length ? avoided.join(', ') : 'nothing beyond the always-not-permitted foods'}`,
+    `THIS USER EATS FREELY: ${eats.length ? eats.join(', ') : 'nothing in these categories'}`,
+    `ALWAYS NOT PERMITTED (everyone): ${LOCKED_LINE}`,
+    `WARNINGS ON: ${on.length ? on.join(', ') : 'none'}`,
+    `WARNINGS OFF: ${off.length ? off.join(', ') : 'none'}`,
+    ...LIST_RULES,
+  ].join('\n');
+}

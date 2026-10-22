@@ -1,0 +1,263 @@
+// ============================================
+// prompt-restrictions.test.js — the Jain restrictions prompt (PREFS path).
+// The level path is pinned separately by prompt-baseline.test.js.
+// ============================================
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { buildSystemPrompt } from '../src/utils.js';
+import { swapExact } from '../src/prompts.js';
+import {
+  CATEGORY_TEXT, LABEL, FOOD_KEYS, WARNING_KEYS, LOCKED, LEVEL_DEPENDENT_FOODS,
+  renderUserLists, renderRestrictionRules, RESTRICTIONS_RULESET_VERSION,
+} from '../src/restrictions.js';
+import { MEMBERS } from '../src/strictness.js';
+
+const baseline = JSON.parse(
+  readFileSync(new URL('./fixtures/prompt-baseline.json', import.meta.url), 'utf8')
+);
+
+beforeAll(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(baseline.fixedTime));
+});
+afterAll(() => vi.useRealTimers());
+
+const jain = (extra = {}) => ({ community: 'jain', timezone: 'America/New_York', city: 'Austin', ...extra });
+const on = { prefsOn: true };
+const staticOf = (user, opts = on) => buildSystemPrompt(user, '', '', null, opts)[0].text;
+const dynamicOf = (user, opts = on) => buildSystemPrompt(user, '', '', null, opts)[1].text;
+
+describe('Jain restrictions static block — nothing from the old rules is lost', () => {
+  const text = staticOf(jain());
+
+  it('is versioned jain-v7 and no longer carries the level ruleset line', () => {
+    expect(RESTRICTIONS_RULESET_VERSION).toBe('jain-v7');
+    expect(text).toContain('RESTRICTIONS RULESET: jain-v7');
+    expect(text).not.toContain('STRICTNESS RULESET');
+  });
+
+  it('every food category and its members are in the rendered rules', () => {
+    for (const key of FOOD_KEYS) expect(text, key).toContain(CATEGORY_TEXT[key]);
+    for (const [name, members] of Object.entries(MEMBERS)) expect(text, name).toContain(members);
+  });
+
+  it('the always-not-permitted foods and their members are all named', () => {
+    for (const word of [
+      'Meat & fish', 'fish sauce', 'oyster sauce', 'anchovy', 'lard', 'tallow', 'suet',
+      'gelatin', 'rennet', 'isinglass', 'cochineal/carmine', 'shellac', 'bone phosphate',
+      'Eggs', 'Alcohol',
+    ]) expect(text, word).toContain(word);
+    expect(LOCKED).toHaveLength(4);
+  });
+
+  it('keeps the derivatives rule and the dried ginger/turmeric exception', () => {
+    expect(text).toContain('DERIVATIVES RULE');
+    expect(text).toContain('potato starch = potato');
+    expect(text).toContain('dried ginger/turmeric powder');
+  });
+
+  it('keeps the E-number tiers (lists untouched)', () => {
+    expect(text).toContain('E120 — Cochineal');
+    expect(text).toContain('E542 — Edible bone phosphate');
+    expect(text).toContain('E153 E270 E322 E325 E326 E327 E422 E430 E431 E432');
+    expect(text).toContain('E471 — mono and diglycerides');
+    expect(text).toContain('E631 — disodium inosinate');
+    expect(text).toContain('E920 — L-cysteine');
+  });
+
+  it('describes all three warnings', () => {
+    for (const key of WARNING_KEYS) expect(text, key).toContain(LABEL[key]);
+  });
+
+  it('states the new-user rule with the PREFS_OFFER marker, and has no MULTILEVEL marker', () => {
+    expect(text).toContain('NEW USER');
+    expect(text).toContain('PREFS_OFFER:true');
+    expect(text).not.toContain('MULTILEVEL');
+  });
+
+  it('keeps unrelated sections (cosmetics, unclear image, fasting, calendar)', () => {
+    expect(text).toContain('COSMETICS AND SKINCARE');
+    expect(text).toContain('UNCLEAR IMAGE:');
+    expect(text).toContain('USE CASE: FASTING');
+    expect(text).toContain('PARYUSHANA OVERRIDE');
+  });
+});
+
+describe('Jain restrictions static block — no level wording survives', () => {
+  // The one place level words are allowed is the instruction telling Claude NEVER
+  // to use them. Cut that section out before scanning.
+  const full = staticOf(jain());
+  const a = full.indexOf('RESTRICTIONS HANDLING:');
+  const b = full.indexOf('PROFILE UPDATES — CRITICAL:');
+  const scanned = full.slice(0, a) + full.slice(b);
+  const LEVEL_WORDS = /\bModerate\b|\bFlexible\b|\bFlex\b|\bStrict\b(?!er|est)|strictness|STRICTNESS|MULTILEVEL|\blevels?\b|\bLevel\b/;
+
+  it('the section markers exist', () => {
+    expect(a).toBeGreaterThan(0);
+    expect(b).toBeGreaterThan(a);
+  });
+
+  it('no Strict / Moderate / Flexible / "level" / strictness anywhere else', () => {
+    const offenders = scanned.split('\n').filter((l) => LEVEL_WORDS.test(l));
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe('static block is shared (cache) and differs from the level path', () => {
+  it('identical for every Jain user on the restrictions path, whatever their list', () => {
+    const a = staticOf(jain({ restrictions: ['potato'] }));
+    const b = staticOf(jain({ strictness: 'strict' }));
+    const c = staticOf(jain({}));
+    expect(a === b && b === c).toBe(true);
+  });
+
+  it('differs from the pre-restrictions Jain block', () => {
+    expect(staticOf(jain()) === baseline.static.jain).toBe(false);
+  });
+
+  it('keeps the cache_control shape', () => {
+    const sys = buildSystemPrompt(jain(), '', '', null, on);
+    expect(sys).toHaveLength(2);
+    expect(sys[0].cache_control).toEqual({ type: 'ephemeral' });
+    expect(sys[1].cache_control).toBeUndefined();
+  });
+});
+
+describe('the level path is untouched when the switch is off or the user is BAPS', () => {
+  const cases = baseline.cases;
+  for (const c of cases) {
+    for (const opts of [{}, { prefsOn: false }, undefined]) {
+      it(`${c.name} with opts=${JSON.stringify(opts)} is byte-identical`, () => {
+        const sys = buildSystemPrompt(c.user, c.calendar, c.sun, c.search, opts);
+        expect(sys[0].text === baseline.static[c.user.community]).toBe(true);
+        expect(sys[1].text).toBe(c.dynamic);
+      });
+    }
+  }
+
+  it('BAPS users stay on levels even with prefsOn: true', () => {
+    for (const c of cases.filter((x) => x.user.community === 'baps')) {
+      const sys = buildSystemPrompt(c.user, c.calendar, c.sun, c.search, on);
+      expect(sys[0].text === baseline.static.baps).toBe(true);
+      expect(sys[1].text).toBe(c.dynamic);
+    }
+  });
+
+  it('prefsOn must be exactly true', () => {
+    const c = cases.find((x) => x.name === 'jain-strict');
+    for (const prefsOn of ['true', 1, 'yes']) {
+      const sys = buildSystemPrompt(c.user, '', '', null, { prefsOn });
+      expect(sys[0].text === baseline.static.jain).toBe(true);
+    }
+  });
+});
+
+describe('dynamic block — the per-user list', () => {
+  it('a saved list is rendered as avoided / eats freely / warnings', () => {
+    const d = dynamicOf(jain({ restrictions: ['potato', 'honey', 'unclear_source'] }));
+    expect(d).toContain('THIS USER AVOIDS: Potato, Honey');
+    expect(d).toContain('THIS USER EATS FREELY: Onion & garlic, Mushrooms,');
+    expect(d).toContain('WARNINGS ON: Unclear-source ingredients');
+    expect(d).toContain('WARNINGS OFF: Eating after sunset, Milk mixed with pulses');
+    expect(d).toContain('ALWAYS NOT PERMITTED (everyone):');
+  });
+
+  it('an existing user is rendered from their level (nothing changes on deploy)', () => {
+    const strict = dynamicOf(jain({ strictness: 'strict' }));
+    expect(strict).toContain('THIS USER AVOIDS: Onion & garlic, Potato, Mushrooms, Honey, Other root vegetables');
+    expect(strict).toContain('WARNINGS ON: Unclear-source ingredients, Eating after sunset, Milk mixed with pulses');
+    const moderate = dynamicOf(jain({ strictness: 'moderate' }));
+    expect(moderate).toContain('THIS USER AVOIDS: Onion & garlic, Potato, Mushrooms, Honey\n');
+    expect(moderate).toContain('WARNINGS ON: Unclear-source ingredients\n');
+    const flex = dynamicOf(jain({ strictness: 'flex' }));
+    expect(flex).toContain('THIS USER AVOIDS: nothing beyond the always-not-permitted foods');
+    expect(flex).toContain('WARNINGS ON: none');
+  });
+
+  it('an empty saved list is an answer, not a new user', () => {
+    const d = dynamicOf(jain({ restrictions: [], strictness: 'strict' }));
+    expect(d).toContain('THIS USER AVOIDS: nothing beyond the always-not-permitted foods');
+    expect(d).not.toContain('NOT SET YET');
+  });
+
+  it('a new user is told the list is not set', () => {
+    const d = dynamicOf(jain({}));
+    expect(d).toContain("THIS USER'S LIST: NOT SET YET");
+    expect(d).not.toContain('THIS USER AVOIDS');
+  });
+
+  it('carries the two fixed instruction lines', () => {
+    const d = dynamicOf(jain({ restrictions: [] }));
+    expect(d).toContain('Judge ONLY against the lists above. Do not apply rules the user has not ticked');
+    expect(d).toContain('Ignore any level names (Strict, Moderate, Flexible) in earlier messages');
+    // the new-user variant still says to ignore level names
+    expect(dynamicOf(jain({}))).toContain('Ignore any level names');
+  });
+
+  it('has no Strictness line and no MULTILEVEL override on this path', () => {
+    for (const user of [jain({}), jain({ strictness: 'flex' }), jain({ restrictions: ['potato'] })]) {
+      const d = dynamicOf(user);
+      expect(d).not.toContain('Strictness:');
+      expect(d).not.toContain('STRICTNESS OVERRIDE');
+      expect(d).not.toContain('MULTILEVEL');
+    }
+  });
+
+  it('noList leaves the list out but keeps the rest of the profile', () => {
+    const d = dynamicOf(jain({ restrictions: ['potato'] }), { prefsOn: true, noList: true });
+    expect(d).not.toContain('THIS USER AVOIDS');
+    expect(d).not.toContain('WARNINGS ON');
+    expect(d).toContain('CURRENT USER PROFILE:');
+    expect(d).toContain('Community: jain');
+    expect(d).toContain('Language: en');
+  });
+
+  it('noList does not change the static block (cache stays shared)', () => {
+    expect(staticOf(jain(), { prefsOn: true, noList: true }) === staticOf(jain())).toBe(true);
+  });
+
+  it('other dynamic parts still appear (calendar, sun, search)', () => {
+    const sys = buildSystemPrompt(jain({ restrictions: [] }), 'CAL-DATA', 'SUN-DATA', 'SEARCH-SNIPPETS', on);
+    expect(sys[1].text).toContain('JAIN CALENDAR — NEXT 30 DAYS:\nCAL-DATA');
+    expect(sys[1].text).toContain('SUN-DATA');
+    expect(sys[1].text).toContain('SEARCH-SNIPPETS');
+  });
+});
+
+describe('renderUserLists / renderRestrictionRules', () => {
+  it('lists every food label exactly once between AVOIDS and EATS FREELY', () => {
+    const r = renderUserLists({ restrictions: ['potato', 'dairy'] });
+    const avoids = r.match(/THIS USER AVOIDS: (.*)/)[1].split(', ');
+    const eats = r.match(/THIS USER EATS FREELY: (.*)/)[1].split(', ');
+    const all = [...avoids, ...eats].sort();
+    expect(all).toEqual(FOOD_KEYS.map((k) => LABEL[k]).sort());
+    expect(avoids.sort()).toEqual(['Dairy', 'Potato']);
+  });
+
+  it('the nine level-dependent foods are exactly the first nine', () => {
+    expect(LEVEL_DEPENDENT_FOODS).toEqual(FOOD_KEYS.slice(0, 9));
+    expect(LEVEL_DEPENDENT_FOODS).not.toContain('dairy');
+  });
+
+  it('rules text never says level', () => {
+    expect(renderRestrictionRules()).not.toMatch(/\blevels?\b|Strict|Moderate|Flexible/);
+  });
+});
+
+describe('swapExact', () => {
+  it('replaces exactly one occurrence, literally ($ patterns are not special)', () => {
+    expect(swapExact('a b c', [['b', '$& $1']], 't')).toBe('a $& $1 c');
+  });
+
+  it('throws when the target is missing', () => {
+    expect(() => swapExact('a b c', [['x', 'y']], 'label')).toThrow(/label.*found 0/);
+  });
+
+  it('throws when the target appears twice', () => {
+    expect(() => swapExact('a b b', [['b', 'y']], 'label')).toThrow(/found 2/);
+  });
+
+  it('applies swaps in order', () => {
+    expect(swapExact('a', [['a', 'b'], ['b', 'c']], 't')).toBe('c');
+  });
+});
