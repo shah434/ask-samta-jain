@@ -50,6 +50,7 @@ BOT_WA_LINK = "wa.me/19387770555"
 PREFS_ENABLED = "true"
 PREFS_TESTERS = ""
 PREFS_ORIGIN = "https://asksamta-jain.greenbitenyc.workers.dev"
+PREFS_WA_NUMBER = "19387770555"
 
 [[env.staging.kv_namespaces]]
 binding = "KV"

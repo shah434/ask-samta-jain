@@ -8,7 +8,7 @@ import {
   EN_NAME, EXAMPLES, buildPageI18n,
 } from '../src/prefs-strings.js';
 import { buildConfirmationText } from '../src/prefs-messages.js';
-import { EDITABLE, FOOD_KEYS, WARNING_KEYS, effectiveRestrictions } from '../src/restrictions.js';
+import { EDITABLE, FOOD_KEYS, WARNING_KEYS, ROOT_KEYS, effectiveRestrictions } from '../src/restrictions.js';
 
 const placeholders = (s) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
@@ -112,10 +112,11 @@ describe('t / label / pageLabel / formatList', () => {
   });
 
   it('page labels carry the English name in brackets for hi and gu only', () => {
-    expect(pageLabel('en', 'onion_garlic')).toBe('Onion & garlic');
-    expect(pageLabel('hi', 'onion_garlic')).toBe('प्याज़ और लहसुन (onion & garlic)');
-    expect(pageLabel('gu', 'onion_garlic')).toBe('ડુંગળી અને લસણ (onion & garlic)');
-    expect(label('hi', 'onion_garlic')).toBe('प्याज़ और लहसुन'); // messages: no brackets
+    expect(pageLabel('en', 'onion')).toBe('Onion');
+    expect(pageLabel('hi', 'onion')).toBe('प्याज़ (onion)');
+    expect(pageLabel('gu', 'garlic')).toBe('લસણ (garlic)');
+    expect(label('hi', 'onion')).toBe('प्याज़'); // messages: no brackets
+    expect(pageLabel('hi', 'all_roots')).toBe('सभी जड़ वाली सब्ज़ियाँ (all root vegetables)');
   });
 
   it('formatList joins in the language', () => {
@@ -123,7 +124,8 @@ describe('t / label / pageLabel / formatList', () => {
   });
 
   it('examples are English and exist for the categories that have a member list', () => {
-    expect(EXAMPLES.other_root_veg).toContain('carrot');
+    expect(EXAMPLES.onion).toContain('powder');
+    expect(EXAMPLES.potato).toContain('starch');
     expect(EXAMPLES.leafy_veg).toContain('spinach');
     expect(EXAMPLES.multi_seed_fruit).toContain('tomato');
   });
@@ -159,9 +161,9 @@ describe('buildConfirmationText', () => {
   const sets = (restrictions) => effectiveRestrictions({ restrictions });
 
   it('lists both sides, in catalog order, with the footer', () => {
-    const text = buildConfirmationText({ lang: 'en', before: null, after: sets(['honey', 'onion_garlic']) });
+    const text = buildConfirmationText({ lang: 'en', before: null, after: sets(['honey', 'onion', 'garlic']) });
     expect(text).toContain('Saved 🙏🏾');
-    expect(text).toContain("I'll flag: Onion & garlic, Honey.");
+    expect(text).toContain("I'll flag: Onion, Garlic, Honey.");
     expect(text).toContain("I won't flag: Potato, Mushrooms,");
     expect(text).not.toContain('stopped flagging');
     expect(text.trim().endsWith('Not right? Reply *change my preferences*.')).toBe(true);
@@ -205,5 +207,75 @@ describe('buildConfirmationText', () => {
       const text = buildConfirmationText({ lang, before: sets(['potato']), after: sets([]) });
       expect(text).not.toMatch(/strict|moderate|flexible|level/i);
     }
+  });
+});
+
+describe('root vegetables in messages', () => {
+  const sets = (restrictions) => effectiveRestrictions({ restrictions });
+
+  it('all eleven are shown as one entry, in every language', () => {
+    expect(formatList('en', ['onion', ...ROOT_KEYS])).toBe('Onion, All root vegetables');
+    expect(formatList('hi', ROOT_KEYS)).toBe('सभी जड़ वाली सब्ज़ियाँ');
+    expect(formatList('gu', ROOT_KEYS)).toBe('બધા કંદમૂળ');
+  });
+
+  it('a partial set is listed by name', () => {
+    expect(formatList('en', ['beetroot', 'radish'])).toBe('Beetroot, Radish (mooli)');
+  });
+
+  it('a user who ticks every root vegetable sees "All root vegetables", not eleven names', () => {
+    const text = buildConfirmationText({ lang: 'en', before: null, after: sets(ROOT_KEYS) });
+    expect(text).toContain("I'll flag: All root vegetables.");
+    expect(text).not.toContain('Carrot');
+  });
+
+  it('a user who ticks none sees them all folded into the not-flagged list', () => {
+    const text = buildConfirmationText({ lang: 'en', before: null, after: sets(['potato']) });
+    expect(text).toContain("I won't flag:");
+    expect(text).toContain('All root vegetables');
+    expect(text).not.toContain('Carrot');
+  });
+
+  it('a user who ticks a few sees exactly those flagged and the rest listed by name', () => {
+    const text = buildConfirmationText({ lang: 'en', before: null, after: sets(['beetroot', 'radish']) });
+    expect(text).toContain("I'll flag: Beetroot, Radish (mooli).");
+    expect(text).toContain('Carrot');
+    expect(text).not.toContain('All root vegetables');
+  });
+});
+
+describe('"newly flagged" in the confirmation', () => {
+  const sets = (restrictions) => effectiveRestrictions({ restrictions });
+
+  it('says what was added, and what was removed, against the list they had', () => {
+    const text = buildConfirmationText({ lang: 'en', before: sets(['potato']), after: sets(['honey', 'garlic']) });
+    expect(text).toContain('Newly flagged: Garlic, Honey.');
+    expect(text).toContain('You stopped flagging: Potato.');
+  });
+
+  it('adds nothing when nothing was added; removes nothing when nothing was removed', () => {
+    const grew = buildConfirmationText({ lang: 'en', before: sets(['potato']), after: sets(['potato', 'honey']) });
+    expect(grew).toContain('Newly flagged: Honey.');
+    expect(grew).not.toContain('stopped flagging');
+    const shrank = buildConfirmationText({ lang: 'en', before: sets(['potato', 'honey']), after: sets(['potato']) });
+    expect(shrank).toContain('You stopped flagging: Honey.');
+    expect(shrank).not.toContain('Newly flagged');
+  });
+
+  it('a user with no list before gets no "newly flagged" line (the flag list already says it)', () => {
+    const text = buildConfirmationText({ lang: 'en', before: null, after: sets(['potato']) });
+    expect(text).not.toContain('Newly flagged');
+  });
+
+  it('warnings count as added too', () => {
+    const text = buildConfirmationText({ lang: 'en', before: sets([]), after: sets(['unclear_source']) });
+    expect(text).toContain('Newly flagged: Unclear-source ingredients.');
+  });
+
+  it('is written in Hindi and Gujarati', () => {
+    const before = sets([]);
+    const after = sets(['potato']);
+    expect(buildConfirmationText({ lang: 'hi', before, after })).toContain('नया चिह्नित: आलू।');
+    expect(buildConfirmationText({ lang: 'gu', before, after })).toContain('નવું ચિહ્નિત: બટાકા.');
   });
 });

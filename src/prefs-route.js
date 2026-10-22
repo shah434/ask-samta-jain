@@ -23,7 +23,7 @@ import {
 import { getUser, fetchProfile, updateUserVerified, PROFILE_SELECT_FIELDS } from './database.js';
 import { sendMessage } from './whatsapp.js';
 import { logEvent } from './events.js';
-import { effectiveRestrictions, EDITABLE, fallbackLevel, prefsRoutesEnabled } from './restrictions.js';
+import { effectiveRestrictions, EDITABLE, fallbackLevel, prefsRoutesEnabled, expandLegacyKeys, collapseRoots } from './restrictions.js';
 import { renderPrefsPage, renderDeadPage, waLinkFor } from './prefs-page.js';
 import { buildConfirmationText } from './prefs-messages.js';
 import { LANGS, normalizeLang } from './prefs-strings.js';
@@ -157,7 +157,9 @@ export async function handlePrefsApi(req, env, ctx) {
   if (!body || typeof body !== 'object' || !Array.isArray(body.checked)) {
     return jsonResponse({ ok: false, reason: 'bad_payload' }, 400);
   }
-  const wanted = new Set(body.checked.filter((k) => typeof k === 'string'));
+  // A page opened before the onion/garlic/root-vegetable split can still post the
+  // old combined keys; translate them (never silently drop a protection).
+  const wanted = new Set(expandLegacyKeys(body.checked.filter((k) => typeof k === 'string')));
   // Only keys on the form are accepted (the browser is untrusted); the
   // always-flagged foods are not editable, so they can never be written here.
   const restrictions = EDITABLE.filter((k) => wanted.has(k));
@@ -197,6 +199,15 @@ export async function handlePrefsApi(req, env, ctx) {
   // result only decides which wording the saved page shows.
   const before = effectiveRestrictions(user);
   const after = effectiveRestrictions({ restrictions });
+  // What changed, for the saved screen: against the list they had (their saved
+  // list, or the one derived from their old level); a user with no list gets
+  // everything they ticked as "added".
+  const beforeSet = before.answered ? before.avoided : new Set();
+  const nextSet = new Set(restrictions);
+  const changes = {
+    added: collapseRoots(EDITABLE.filter((k) => nextSet.has(k) && !beforeSet.has(k))),
+    removed: collapseRoots(EDITABLE.filter((k) => beforeSet.has(k) && !nextSet.has(k))),
+  };
   const text = buildConfirmationText({
     lang,
     before: before.answered ? before : null,
@@ -214,5 +225,5 @@ export async function handlePrefsApi(req, env, ctx) {
   });
 
   const waLink = waLinkFor(env);
-  return jsonResponse({ ok: true, messageSent, ...(waLink ? { waLink } : {}) });
+  return jsonResponse({ ok: true, messageSent, changes, ...(waLink ? { waLink } : {}) });
 }

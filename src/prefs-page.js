@@ -46,6 +46,10 @@ h1{font-size:1.5rem;line-height:1.25;margin:8px 0 6px}
 h2{font-size:1.05rem;margin:28px 0 8px;letter-spacing:.01em}
 p{margin:0 0 12px}
 .muted{color:var(--muted)}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px}
+.tools button{min-height:44px;padding:8px 16px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;font:inherit;cursor:pointer}
+.hint{margin:0 0 8px}
+.changes p{margin:0 0 8px}
 .langs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 8px}
 .langs button{min-height:44px;padding:8px 16px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;font:inherit;cursor:pointer}
 .langs button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
@@ -73,6 +77,26 @@ const SCRIPT = `
   var lang = D.lang;
   var $ = function (id) { return document.getElementById(id); };
   function say(key) { return (D.i18n[lang] && D.i18n[lang][key]) || D.i18n.en[key] || ''; }
+  var changes = null;
+  function names(tokens) {
+    var out = [];
+    for (var i = 0; i < tokens.length; i++) out.push(say('cat_' + tokens[i]));
+    return out.join(', ');
+  }
+  function renderChanges() {
+    var box = $('changes');
+    if (!box || !changes) return;
+    while (box.firstChild) box.removeChild(box.firstChild);
+    var lines = [];
+    if (changes.added.length) lines.push(say('saved_added').split('{list}').join(names(changes.added)));
+    if (changes.removed.length) lines.push(say('saved_removed').split('{list}').join(names(changes.removed)));
+    if (!lines.length) lines.push(say('saved_nochange'));
+    for (var i = 0; i < lines.length; i++) {
+      var p = document.createElement('p');
+      p.textContent = lines[i];
+      box.appendChild(p);
+    }
+  }
   function apply() {
     document.documentElement.lang = lang;
     var nodes = document.querySelectorAll('[data-k]');
@@ -80,6 +104,19 @@ const SCRIPT = `
     document.title = say('page_title');
     var bs = document.querySelectorAll('[data-lang]');
     for (var j = 0; j < bs.length; j++) bs[j].setAttribute('aria-pressed', bs[j].getAttribute('data-lang') === lang ? 'true' : 'false');
+    renderChanges();
+  }
+  function setGroup(id, on) {
+    var boxes = document.querySelectorAll('.card[data-group="' + id + '"] input[name="k"]');
+    for (var i = 0; i < boxes.length; i++) boxes[i].checked = on;
+  }
+  var tickBtns = document.querySelectorAll('[data-tick],[data-clear]');
+  for (var t = 0; t < tickBtns.length; t++) {
+    tickBtns[t].addEventListener('click', function (e) {
+      var el = e.currentTarget;
+      if (el.getAttribute('data-tick')) setGroup(el.getAttribute('data-tick'), true);
+      else setGroup(el.getAttribute('data-clear'), false);
+    });
   }
   function show(id) {
     var views = ['form', 'saved', 'dead'];
@@ -110,6 +147,7 @@ const SCRIPT = `
     }).then(function (res) {
       if (res.status === 200 && res.j && res.j.ok) {
         $('saved-body').setAttribute('data-k', res.j.messageSent ? 'saved_body' : 'saved_body_nomsg');
+        changes = res.j.changes || { added: [], removed: [] };
         apply();
         show('saved');
       } else if (res.status === 410) {
@@ -153,7 +191,14 @@ export function renderPrefsPage({ token, lang, ticked, waLink }) {
   const groups = FORM_GROUPS.map((g) => {
     const kind = g.id === 'warn' ? 'warn' : 'food';
     const rows = g.keys.map((k) => rowHtml(k, kind, L, ticked.has(k), i18n)).join('');
-    return `<h2 data-k="${g.titleKey}">${escapeHtml(i18n[L][g.titleKey])}</h2><div class="card">${rows}</div>`;
+    // The root vegetables are eleven separate choices: a hint and Tick all / Clear all
+    // so someone who avoids them all does not have to tap eleven times.
+    const tools = g.id === 'roots'
+      ? `<p class="muted hint" data-k="roots_hint">${escapeHtml(i18n[L].roots_hint)}</p>`
+        + `<div class="tools"><button type="button" data-tick="roots" data-k="tick_all">${escapeHtml(i18n[L].tick_all)}</button>`
+        + `<button type="button" data-clear="roots" data-k="clear_all">${escapeHtml(i18n[L].clear_all)}</button></div>`
+      : '';
+    return `<h2 data-k="${g.titleKey}">${escapeHtml(i18n[L][g.titleKey])}</h2>${tools}<div class="card" data-group="${g.id}">${rows}</div>`;
   }).join('');
   const data = jsonForScript({ token, lang: L, i18n, waLink: waLink || null });
   const backBtn = waLink
@@ -177,6 +222,7 @@ ${groups}
 </section>
 <section id="saved" hidden>
 <h1 class="big" data-k="saved_heading">${escapeHtml(i18n[L].saved_heading)}</h1>
+<div class="changes" id="changes"></div>
 <p id="saved-body" data-k="saved_body">${escapeHtml(i18n[L].saved_body)}</p>
 ${backBtn}
 </section>

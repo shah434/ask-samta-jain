@@ -94,20 +94,31 @@ there is one source of truth for the food categories.
 // Locked: always enforced, never stored, never shown as a checkbox.
 export const LOCKED = ['meat_fish', 'animal_derived', 'eggs', 'alcohol'];
 
-// FOOD_KEYS: foods the user can say they do not eat (page groups 2 and 3).
+// FOOD_KEYS: foods the user can say they do not eat (page groups 2, 3 and 4).
+// Onion and garlic are two choices, and each root vegetable is its own choice
+// (2026-10-22; they used to be one "onion_garlic" and one "other_root_veg" box).
 export const FOOD_KEYS = [
-  'onion_garlic', 'potato', 'mushroom', 'honey',                  // group 2: choose what you avoid
-  'other_root_veg', 'brinjal_figs', 'yeast', 'sprouted_pulses',
-  'fresh_ginger_turmeric',
-  'dairy', 'leafy_veg', 'multi_seed_fruit',                       // group 3: also avoid (optional)
+  'onion', 'garlic', 'potato', 'mushroom', 'honey',               // group 2: choose what you avoid
+  'brinjal_figs', 'yeast', 'sprouted_pulses', 'fresh_ginger_turmeric',
+  'carrot', 'beetroot', 'radish', 'turnip', 'yam', 'sweet_potato', // group 3: root vegetables,
+  'taro', 'leek', 'spring_onion', 'lotus_root', 'water_chestnut',  //   each its own box (+ Tick all)
+  'dairy', 'leafy_veg', 'multi_seed_fruit',                       // group 4: also avoid (optional)
 ];
 
 // WARNING_KEYS: not foods. They switch on a warning or a reminder the old prompt
 // tied to the level (page group 4: "Warnings and reminders").
 export const WARNING_KEYS = ['unclear_source', 'eating_after_sunset', 'milk_with_pulses'];
 
-export const EDITABLE = [...FOOD_KEYS, ...WARNING_KEYS];           // 15 keys
+export const EDITABLE = [...FOOD_KEYS, ...WARNING_KEYS];           // 26 keys (23 foods + 3 warnings)
 ```
+
+**Old saved lists keep their meaning.** A list saved before the split holds
+`onion_garlic` and/or `other_root_veg`. `LEGACY_KEYS` maps them to `onion` + `garlic`
+and to the eleven root vegetables, and the mapping is applied whenever a list is
+read (`effectiveRestrictions`) or posted (`/api/prefs`), so a saved "avoid onion &
+garlic" still avoids both. Silently dropping an unknown key would have turned it into
+"avoid nothing", which must never happen. Each split key inherits the old combined
+category's threshold, so every level avoids exactly what it avoided before.
 
 Notes
 - `ginger_turmeric` (two-state object in `THRESHOLD`) splits: dried powder is
@@ -212,8 +223,8 @@ Derivation at read time (§4.3 step 2) means deploy changes no verdicts.
 
 | Level | Avoided editable keys |
 |---|---|
-| Strict (1) | onion_garlic, potato, mushroom, honey, other_root_veg, brinjal_figs, yeast, sprouted_pulses, fresh_ginger_turmeric + warnings: unclear_source, eating_after_sunset, milk_with_pulses |
-| Moderate (2) | onion_garlic, potato, mushroom, honey + warning: unclear_source |
+| Strict (1) | onion, garlic, potato, mushroom, honey, all eleven root vegetables, brinjal_figs, yeast, sprouted_pulses, fresh_ginger_turmeric + warnings: unclear_source, eating_after_sunset, milk_with_pulses |
+| Moderate (2) | onion, garlic, potato, mushroom, honey + warning: unclear_source (no root vegetable) |
 | Flexible (3) | (none) |
 
 One known difference from today: at Moderate the old prompt flagged only six of
@@ -452,21 +463,29 @@ large tap targets, readable for older users (PRODUCT.md: WCAG AA).
    user's stored language (§7.7).
 1. **Always avoided** (locked, greyed, not editable): meat & fish, animal-derived
    (gelatin, rennet, …), eggs, alcohol. One line saying they apply to everyone.
-2. **Choose what you avoid**: checkboxes for the first nine `FOOD_KEYS`, each
-   with its `MEMBERS` examples as small text. Pre-ticked from
+2. **Choose what you avoid**: onion, garlic, potato, mushrooms, honey, brinjal &
+   figs, yeast & fermented foods, sprouted pulses, fresh ginger & turmeric, each
+   with examples as small text. Pre-ticked from
    `effectiveRestrictions(user).avoided` when the page is opened.
-3. **Also avoid (optional)**: dairy, leafy vegetables, multi-seeded fruits.
-4. **Warnings and reminders**: "Warn me when an ingredient's source is unclear"
+3. **Root vegetables**: the eleven (carrot, beetroot, radish, turnip, yam, sweet
+   potato, taro, leek, spring onion, lotus root, water chestnut), each its own
+   checkbox, with a hint and **Tick all / Clear all** so someone who avoids them all
+   does not tap eleven times.
+4. **Also avoid (optional)**: dairy, leafy vegetables, multi-seeded fruits.
+5. **Warnings and reminders**: "Warn me when an ingredient's source is unclear"
    (natural flavors, vitamin D3, some E-numbers), "Remind me about eating after
    sunset", "Flag milk mixed with pulses". Each with a one-line plain explanation.
-5. **Save** button. No navigation, no account, no second screen.
+6. **Save** button. No navigation, no account, no second screen.
 
 In Hindi and Gujarati each label also shows the English name in brackets, because
 the packaging the user is checking is in English (for example
 `ડુંગળી અને લસણ (onion & garlic)`).
 
-Success state: "Saved. Head back to WhatsApp." plus a `wa.me/<number>` button
-(`PREFS_WA_NUMBER`, per environment).
+Success state: "Saved." then **what changed** against the list they had ("Now
+flagging: …", "Stopped flagging: …", or "No changes to your list."; all eleven root
+vegetables show as one entry, "All root vegetables"), then "Head back to WhatsApp"
+and a `wa.me/<number>` button (`PREFS_WA_NUMBER`, per environment). The server sends
+the change list as keys; the page names them in the user's language.
 
 **Dead-link page** (one body for unknown, expired, used or replaced links, so a
 probing request learns nothing): "This link isn't active any more." plus a button
@@ -502,10 +521,14 @@ WhatsApp or on the page. (Decided 2026-10-18.)
   contract is not changed for its existing callers.
 - Afterwards the server sends a WhatsApp confirmation, in the user's language,
   listing BOTH sides and what changed, so a mis-tapped box is easy to spot:
-  "Saved 🙏🏾 I'll flag: onion & garlic, mushrooms, honey. I won't flag: potato,
-  other root vegetables, … You stopped flagging: potato. Not right? Reply
-  *change my preferences*." (A false ✅ is worse than a false ✋, so an accidental
-  untick must be visible straight away.) It sets no pending state.
+  "Saved 🙏🏾 I'll flag: onion, garlic, mushrooms, honey. I won't flag: potato,
+  All root vegetables, … Newly flagged: garlic. You stopped flagging: potato. Not
+  right? Reply *change my preferences*." (A false ✅ is worse than a false ✋, so an
+  accidental tick or untick must be visible straight away.) "Newly flagged" is shown
+  only to a user who had a list or level before; when nothing was ticked the long
+  "won't flag" list is dropped (it would repeat "nothing beyond the always-flagged
+  foods"). All eleven root vegetables fold into one entry, "All root vegetables". It
+  sets no pending state.
 - No confirm dialog in v1 (nothing destructive; every change can be reversed by
   opening a new link).
 
@@ -532,9 +555,11 @@ Always flagged, for everyone:
 meat & fish, eggs, alcohol, animal-made ingredients (gelatin, rennet…)
 
 You also avoid:
-• Onion & garlic
+• Onion
+• Garlic
 • Mushrooms
 • Honey
+• All root vegetables   (shown as one line when all eleven are avoided)
 
 Warnings on:
 • Unclear-source ingredients

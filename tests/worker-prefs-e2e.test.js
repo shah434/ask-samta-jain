@@ -96,7 +96,7 @@ describe('existing users keep their answers', () => {
     claudeSaid('✅ SAFE — rice is fine 🙏🏾');
     await say('is rice ok?');
     const dyn = lastSystem()[1].text;
-    expect(dyn).toContain('THIS USER AVOIDS: Onion & garlic, Potato, Mushrooms, Honey');
+    expect(dyn).toContain('THIS USER AVOIDS: Onion, Garlic, Potato, Mushrooms, Honey');
     expect(dyn).toContain('WARNINGS ON: Unclear-source ingredients');
     expect(dyn).not.toContain('Strictness:');
     expect(texts()).toContain('✅ SAFE — rice is fine 🙏🏾');
@@ -209,12 +209,13 @@ describe('the new-user button', () => {
 
 describe('"my profile" and "change my preferences"', () => {
   it('shows the profile with a Change button, and never calls Claude', async () => {
-    await setup({ users: [baseUser({ restrictions: ['onion_garlic', 'honey'], restrictions_set_at: '2026-10-18T10:00:00Z' })] });
+    await setup({ users: [baseUser({ restrictions: ['onion', 'garlic', 'honey'], restrictions_set_at: '2026-10-18T10:00:00Z' })] });
     await say('my profile');
     expect(backend.state.claudeCalls).toHaveLength(0);
     const m = backend.state.sent.find((x) => x.type === 'interactive');
     expect(m.body).toContain("Here's what I flag for you");
-    expect(m.body).toContain('• Onion & garlic');
+    expect(m.body).toContain('• Onion');
+    expect(m.body).toContain('• Garlic');
     expect(m.body).toContain('• Honey');
     expect(m.body).not.toContain('Potato');
     expect(m.body).toContain('Updated Oct 18');
@@ -268,6 +269,40 @@ describe('"my profile" and "change my preferences"', () => {
     await say('my profile');
     expect(backend.state.claudeCalls).toHaveLength(1);
     expect(backend.state.sent.some((m) => m.type === 'interactive')).toBe(false);
+  });
+});
+
+describe('lists saved before the split (this is live: real users may already have one)', () => {
+  it('a saved "onion & garlic" still protects: Claude is told to avoid onion AND garlic', async () => {
+    await setup({ users: [baseUser({ restrictions: ['onion_garlic'] })] });
+    await say('is onion powder ok?');
+    expect(lastSystem()[1].text).toContain('THIS USER AVOIDS: Onion, Garlic');
+    expect(lastSystem()[1].text).toContain('THIS USER EATS FREELY: Potato');
+  });
+
+  it('a saved "other root vegetables" protects every root vegetable', async () => {
+    await setup({ users: [baseUser({ restrictions: ['other_root_veg'] })] });
+    await say('is carrot ok?');
+    expect(lastSystem()[1].text).toContain('THIS USER AVOIDS: All root vegetables');
+  });
+
+  it('"my profile" shows an old list in the new words', async () => {
+    await setup({ users: [baseUser({ restrictions: ['onion_garlic', 'other_root_veg'], restrictions_set_at: '2026-10-18T10:00:00Z' })] });
+    await say('my profile');
+    const m = backend.state.sent.find((x) => x.type === 'interactive');
+    expect(m.body).toContain('• Onion');
+    expect(m.body).toContain('• Garlic');
+    expect(m.body).toContain('• All root vegetables');
+    expect(m.body).not.toContain('Carrot');
+  });
+
+  it('a user who avoids only some root vegetables sees them by name', async () => {
+    await setup({ users: [baseUser({ restrictions: ['beetroot', 'radish'] })] });
+    await say('my profile');
+    const m = backend.state.sent.find((x) => x.type === 'interactive');
+    expect(m.body).toContain('• Beetroot');
+    expect(m.body).toContain('• Radish (mooli)');
+    expect(m.body).not.toContain('All root vegetables');
   });
 });
 

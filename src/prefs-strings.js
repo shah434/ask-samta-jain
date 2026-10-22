@@ -22,7 +22,7 @@
 // ============================================
 
 import { MEMBERS } from './strictness.js';
-import { FOOD_KEYS, WARNING_KEYS } from './restrictions.js';
+import { FOOD_KEYS, WARNING_KEYS, ALL_ROOTS, collapseRoots } from './restrictions.js';
 
 export const LANGS = ['en', 'hi', 'gu'];
 export const LANG_NAMES = { en: 'English', hi: 'हिन्दी', gu: 'ગુજરાતી' };
@@ -33,11 +33,23 @@ export function normalizeLang(lang) {
 
 // Food names as they appear on a label, shown in brackets next to hi/gu names.
 export const EN_NAME = {
-  onion_garlic: 'onion & garlic',
+  onion: 'onion',
+  garlic: 'garlic',
   potato: 'potato',
   mushroom: 'mushrooms',
   honey: 'honey',
-  other_root_veg: 'other root vegetables',
+  carrot: 'carrot',
+  beetroot: 'beetroot',
+  radish: 'radish',
+  turnip: 'turnip',
+  yam: 'yam',
+  sweet_potato: 'sweet potato',
+  taro: 'taro',
+  leek: 'leek',
+  spring_onion: 'spring onion',
+  lotus_root: 'lotus root',
+  water_chestnut: 'water chestnut',
+  all_roots: 'all root vegetables',
   brinjal_figs: 'brinjal & figs',
   yeast: 'yeast & fermented foods',
   sprouted_pulses: 'sprouted pulses',
@@ -52,9 +64,9 @@ export const EN_NAME = {
 
 // Small grey examples under a checkbox. English in every language.
 export const EXAMPLES = {
-  onion_garlic: 'all forms: powder, extract, flakes',
+  onion: 'all forms: powder, extract, flakes',
+  garlic: 'all forms: powder, extract, flakes',
   potato: 'including starch, chips, flour',
-  other_root_veg: MEMBERS.other_root_veg,
   yeast: 'yeast extract, vinegar, idli/dosa batter, soy sauce, pickles',
   fresh_ginger_turmeric: 'dried powder is always fine',
   dairy: 'milk, paneer, ghee, curd, butter, cream',
@@ -71,6 +83,10 @@ export const STR = {
     locked_heading: 'Always flagged, for everyone',
     locked_body: 'Meat & fish, eggs, alcohol, and animal-made ingredients like gelatin and rennet.',
     avoid_heading: 'Tick what you avoid',
+    roots_heading: 'Root vegetables',
+    roots_hint: 'Tick each one you avoid, or tick them all.',
+    tick_all: 'Tick all',
+    clear_all: 'Clear all',
     also_heading: 'Also avoid (optional)',
     warn_heading: 'Warnings and reminders',
     save: 'Save',
@@ -78,17 +94,32 @@ export const STR = {
     saved_heading: 'Saved.',
     saved_body: "Head back to WhatsApp. I've sent you a summary.",
     saved_body_nomsg: 'Your list is updated. Send Samta any message to carry on.',
+    saved_added: 'Now flagging: {list}',
+    saved_removed: 'Stopped flagging: {list}',
+    saved_nochange: 'No changes to your list.',
     back_to_whatsapp: 'Back to WhatsApp',
     save_failed: "That didn't save. Your link still works. Please tap Save again.",
     dead_heading: "This link isn't active any more.",
     dead_body: "Tap below and I'll send you a new one in WhatsApp.",
     dead_button: 'Get a new link',
     // ── food names ──
-    cat_onion_garlic: 'Onion & garlic',
+    cat_onion: 'Onion',
+    cat_garlic: 'Garlic',
     cat_potato: 'Potato',
     cat_mushroom: 'Mushrooms',
     cat_honey: 'Honey',
-    cat_other_root_veg: 'Other root vegetables',
+    cat_carrot: 'Carrot',
+    cat_beetroot: 'Beetroot',
+    cat_radish: 'Radish (mooli)',
+    cat_turnip: 'Turnip',
+    cat_yam: 'Yam (suran)',
+    cat_sweet_potato: 'Sweet potato',
+    cat_taro: 'Taro (arbi)',
+    cat_leek: 'Leek',
+    cat_spring_onion: 'Spring onion (white part)',
+    cat_lotus_root: 'Lotus root',
+    cat_water_chestnut: 'Water chestnut',
+    cat_all_roots: 'All root vegetables',
     cat_brinjal_figs: 'Brinjal/eggplant & figs',
     cat_yeast: 'Yeast & fermented foods',
     cat_sprouted_pulses: 'Sprouted pulses',
@@ -129,6 +160,7 @@ export const STR = {
     conf_flag: "I'll flag: {list}.",
     conf_flag_none: "I won't flag anything beyond the always-flagged foods.",
     conf_noflag: "I won't flag: {list}.",
+    conf_added: 'Newly flagged: {list}.',
     conf_warn_on: 'Warnings on: {list}.',
     conf_stopped: 'You stopped flagging: {list}.',
     conf_footer: 'Not right? Reply *change my preferences*.',
@@ -141,6 +173,10 @@ export const STR = {
     locked_heading: 'सभी के लिए हमेशा चिह्नित',
     locked_body: 'मांस और मछली, अंडे, शराब, और जिलेटिन व रेनेट जैसी पशु-स्रोत की सामग्री।',
     avoid_heading: 'जो आप नहीं खाते, उन पर निशान लगाएँ',
+    roots_heading: 'जड़ वाली सब्ज़ियाँ',
+    roots_hint: 'जिन्हें आप नहीं खाते उन पर निशान लगाएँ, या सभी पर।',
+    tick_all: 'सभी चुनें',
+    clear_all: 'सभी हटाएँ',
     also_heading: 'इन्हें भी टालें (वैकल्पिक)',
     warn_heading: 'चेतावनी और याद दिलाना',
     save: 'सहेजें',
@@ -148,16 +184,31 @@ export const STR = {
     saved_heading: 'सहेज लिया गया।',
     saved_body: 'WhatsApp पर लौटें। आपको सारांश भेज दिया गया है।',
     saved_body_nomsg: 'आपकी सूची अपडेट हो गई। आगे बढ़ने के लिए Samta को कोई भी संदेश भेजें।',
+    saved_added: 'अब चिह्नित: {list}',
+    saved_removed: 'अब चिह्नित नहीं: {list}',
+    saved_nochange: 'आपकी सूची में कोई बदलाव नहीं।',
     back_to_whatsapp: 'WhatsApp पर लौटें',
     save_failed: 'सहेजा नहीं जा सका। आपका लिंक अभी चालू है। कृपया फिर से ‘सहेजें’ दबाएँ।',
     dead_heading: 'यह लिंक अब चालू नहीं है।',
     dead_body: 'नीचे दबाएँ, WhatsApp में आपको नया लिंक मिल जाएगा।',
     dead_button: 'नया लिंक पाएँ',
-    cat_onion_garlic: 'प्याज़ और लहसुन',
+    cat_onion: 'प्याज़',
+    cat_garlic: 'लहसुन',
     cat_potato: 'आलू',
     cat_mushroom: 'मशरूम',
     cat_honey: 'शहद',
-    cat_other_root_veg: 'अन्य जड़ वाली सब्ज़ियाँ',
+    cat_carrot: 'गाजर',
+    cat_beetroot: 'चुकंदर',
+    cat_radish: 'मूली',
+    cat_turnip: 'शलगम',
+    cat_yam: 'जिमीकंद (सूरन)',
+    cat_sweet_potato: 'शकरकंद',
+    cat_taro: 'अरबी',
+    cat_leek: 'लीक (गंदना)',
+    cat_spring_onion: 'हरी प्याज़ (सफ़ेद हिस्सा)',
+    cat_lotus_root: 'कमल ककड़ी',
+    cat_water_chestnut: 'सिंघाड़ा',
+    cat_all_roots: 'सभी जड़ वाली सब्ज़ियाँ',
     cat_brinjal_figs: 'बैंगन और अंजीर',
     cat_yeast: 'खमीर और किण्वित (फ़र्मेंटेड) खाद्य',
     cat_sprouted_pulses: 'अंकुरित दालें',
@@ -196,6 +247,7 @@ export const STR = {
     conf_flag: 'चिह्नित किया जाएगा: {list}।',
     conf_flag_none: 'हमेशा चिह्नित वस्तुओं के अलावा कुछ और चिह्नित नहीं किया जाएगा।',
     conf_noflag: 'चिह्नित नहीं किया जाएगा: {list}।',
+    conf_added: 'नया चिह्नित: {list}।',
     conf_warn_on: 'चालू चेतावनियाँ: {list}।',
     conf_stopped: 'अब चिह्नित नहीं: {list}।',
     conf_footer: 'ठीक नहीं? *change my preferences* भेजें।',
@@ -208,6 +260,10 @@ export const STR = {
     locked_heading: 'બધા માટે હંમેશાં ચિહ્નિત',
     locked_body: 'માંસ અને માછલી, ઈંડાં, દારૂ, અને જિલેટિન-રેનેટ જેવી પ્રાણીજ સામગ્રી.',
     avoid_heading: 'જે ખાતા નથી તેના પર નિશાન કરો',
+    roots_heading: 'કંદમૂળ',
+    roots_hint: 'જે ન ખાતા હો તેના પર નિશાન કરો, અથવા બધા પર.',
+    tick_all: 'બધા પસંદ કરો',
+    clear_all: 'બધા હટાવો',
     also_heading: 'આ પણ ટાળો (વૈકલ્પિક)',
     warn_heading: 'ચેતવણી અને યાદ અપાવવું',
     save: 'સાચવો',
@@ -215,16 +271,31 @@ export const STR = {
     saved_heading: 'સાચવી લીધું.',
     saved_body: 'WhatsApp પર પાછા જાઓ. તમને સારાંશ મોકલી દીધો છે.',
     saved_body_nomsg: 'તમારી યાદી અપડેટ થઈ ગઈ. આગળ વધવા Samta ને કોઈ પણ સંદેશ મોકલો.',
+    saved_added: 'હવે ચિહ્નિત: {list}',
+    saved_removed: 'હવે ચિહ્નિત નથી: {list}',
+    saved_nochange: 'તમારી યાદીમાં કોઈ ફેરફાર નથી.',
     back_to_whatsapp: 'WhatsApp પર પાછા જાઓ',
     save_failed: 'સાચવી શકાયું નહીં. તમારી લિંક હજી ચાલુ છે. કૃપા કરીને ફરી ‘સાચવો’ દબાવો.',
     dead_heading: 'આ લિંક હવે ચાલુ નથી.',
     dead_body: 'નીચે દબાવો, WhatsApp માં તમને નવી લિંક મળી જશે.',
     dead_button: 'નવી લિંક મેળવો',
-    cat_onion_garlic: 'ડુંગળી અને લસણ',
+    cat_onion: 'ડુંગળી',
+    cat_garlic: 'લસણ',
     cat_potato: 'બટાકા',
     cat_mushroom: 'મશરૂમ',
     cat_honey: 'મધ',
-    cat_other_root_veg: 'અન્ય કંદમૂળ',
+    cat_carrot: 'ગાજર',
+    cat_beetroot: 'બીટ',
+    cat_radish: 'મૂળા',
+    cat_turnip: 'સલગમ',
+    cat_yam: 'સૂરણ',
+    cat_sweet_potato: 'શક્કરિયાં',
+    cat_taro: 'અળવી',
+    cat_leek: 'લીક',
+    cat_spring_onion: 'લીલી ડુંગળી (સફેદ ભાગ)',
+    cat_lotus_root: 'કમળકાકડી',
+    cat_water_chestnut: 'સિંગોડા',
+    cat_all_roots: 'બધા કંદમૂળ',
     cat_brinjal_figs: 'રીંગણ અને અંજીર',
     cat_yeast: 'ખમીર અને આથાવાળા ખોરાક',
     cat_sprouted_pulses: 'ફણગાવેલા કઠોળ',
@@ -263,6 +334,7 @@ export const STR = {
     conf_flag: 'ચિહ્નિત થશે: {list}.',
     conf_flag_none: 'હંમેશાં ચિહ્નિત વસ્તુઓ સિવાય બીજું કંઈ ચિહ્નિત થશે નહીં.',
     conf_noflag: 'ચિહ્નિત નહીં થાય: {list}.',
+    conf_added: 'નવું ચિહ્નિત: {list}.',
     conf_warn_on: 'ચાલુ ચેતવણીઓ: {list}.',
     conf_stopped: 'હવે ચિહ્નિત નથી: {list}.',
     conf_footer: 'બરાબર નથી? *change my preferences* મોકલો.',
@@ -297,7 +369,7 @@ export function pageLabel(lang, key) {
 
 // "Onion & garlic, Potato" in the user's language.
 export function formatList(lang, keys) {
-  return keys.map((k) => label(lang, k)).join(', ');
+  return collapseRoots(keys).map((k) => label(lang, k)).join(', ');
 }
 
 // Everything the page needs in every language, so switching language is instant
@@ -306,14 +378,18 @@ export function buildPageI18n() {
   const out = {};
   const pageKeys = [
     'page_title', 'page_intro', 'lang_aria', 'locked_heading', 'locked_body',
-    'avoid_heading', 'also_heading', 'warn_heading', 'save', 'saving',
-    'saved_heading', 'saved_body', 'saved_body_nomsg', 'back_to_whatsapp',
+    'avoid_heading', 'roots_heading', 'roots_hint', 'tick_all', 'clear_all',
+    'also_heading', 'warn_heading', 'save', 'saving',
+    'saved_heading', 'saved_body', 'saved_body_nomsg', 'saved_added',
+    'saved_removed', 'saved_nochange', 'back_to_whatsapp',
     'save_failed', 'dead_heading', 'dead_body', 'dead_button',
   ];
   for (const lang of LANGS) {
     const d = {};
     for (const k of pageKeys) d[k] = t(lang, k);
-    for (const k of FOOD_KEYS) d[`cat_${k}`] = pageLabel(lang, k);
+    // every option's name (and "all root vegetables"), for the options and for
+    // the "what changed" lines on the saved screen
+    for (const k of [...FOOD_KEYS, ...WARNING_KEYS, ALL_ROOTS]) d[`cat_${k}`] = pageLabel(lang, k);
     for (const k of WARNING_KEYS) {
       d[`warn_${k}`] = t(lang, `warn_${k}`);
       d[`hint_${k}`] = t(lang, `hint_${k}`);

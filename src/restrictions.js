@@ -19,28 +19,82 @@ export const LOCKED = ['meat_fish', 'animal_derived', 'eggs', 'alcohol'];
 
 // What the form lists, in page order, in three groups.
 //
-// FOOD_KEYS are foods the user can say they do not eat. The first nine differ
-// between the old levels; the last three ("also avoid") are permitted at every
-// level today and default to not avoided. ginger_turmeric splits in two: dried
-// powder is permitted for everyone (no checkbox), so only the fresh root is
-// editable.
+// FOOD_KEYS are foods the user can say they do not eat. Most differ between the
+// old levels; the last three ("also avoid") are permitted at every level today
+// and default to not avoided. ginger_turmeric splits in two: dried powder is
+// permitted for everyone (no checkbox), so only the fresh root is editable.
 //
 // WARNING_KEYS are not foods — they switch on a warning or a reminder that the
 // old prompt tied to the level (RULES_JAIN: "EATING AFTER SUNSET", "MILK MIXED
 // WITH PULSES", and the Tier 2/3 "source unconfirmed" items). They are stored
 // in the same list so one write carries the whole profile, but the prompt treats
 // them separately (a warning is never a "not permitted" verdict).
-export const FOOD_KEYS = [
-  'onion_garlic', 'potato', 'mushroom', 'honey',
-  'other_root_veg', 'brinjal_figs', 'yeast', 'sprouted_pulses',
-  'fresh_ginger_turmeric',
-  'dairy', 'leafy_veg', 'multi_seed_fruit',
+//
+// Onion and garlic are two separate choices, and each root vegetable is its own
+// choice (2026-10-22; they used to be one "onion & garlic" box and one "other
+// root vegetables" box). Old saved lists still mean what they meant: see
+// LEGACY_KEYS.
+const AVOID_KEYS = [
+  'onion', 'garlic', 'potato', 'mushroom', 'honey',
+  'brinjal_figs', 'yeast', 'sprouted_pulses', 'fresh_ginger_turmeric',
 ];
+// Potato, onion, garlic and fresh ginger/turmeric are roots too but have their
+// own options above; these are "the other" root vegetables, in the old list's
+// order (MEMBERS.other_root_veg in strictness.js).
+export const ROOT_KEYS = [
+  'carrot', 'beetroot', 'radish', 'turnip', 'yam', 'sweet_potato',
+  'taro', 'leek', 'spring_onion', 'lotus_root', 'water_chestnut',
+];
+const ALSO_KEYS = ['dairy', 'leafy_veg', 'multi_seed_fruit'];
+export const FOOD_KEYS = [...AVOID_KEYS, ...ROOT_KEYS, ...ALSO_KEYS];
 export const WARNING_KEYS = ['unclear_source', 'eating_after_sunset', 'milk_with_pulses'];
 export const EDITABLE = [...FOOD_KEYS, ...WARNING_KEYS];
 
 const EDITABLE_SET = new Set(EDITABLE);
 const FOOD_SET = new Set(FOOD_KEYS);
+const ROOT_SET = new Set(ROOT_KEYS);
+
+// Keys that no longer exist, and what each one now stands for. A list saved
+// before the split holds these. They are translated whenever a list is READ or
+// posted, so a saved "avoid onion & garlic" still avoids both. Dropping an
+// unknown key silently would turn it into "avoid nothing", which is the one
+// thing this must never do.
+export const LEGACY_KEYS = {
+  onion_garlic: ['onion', 'garlic'],
+  other_root_veg: [...ROOT_KEYS],
+};
+
+// A list with old keys replaced by the new ones. Order and duplicates are not
+// preserved (callers de-duplicate against the catalog anyway).
+export function expandLegacyKeys(list) {
+  const out = [];
+  for (const k of list || []) {
+    if (typeof k !== 'string') continue;
+    if (k in LEGACY_KEYS) out.push(...LEGACY_KEYS[k]);
+    else out.push(k);
+  }
+  return [...new Set(out)];
+}
+
+// Display only: when ALL the root vegetables are in a list, show one entry
+// ('all_roots') where the first would be, instead of eleven names. Used by the
+// prompt, the confirmation message, the profile view and the saved page.
+export const ALL_ROOTS = 'all_roots';
+export function collapseRoots(keys) {
+  const list = [...(keys || [])];
+  const have = new Set(list);
+  if (!ROOT_KEYS.every((k) => have.has(k))) return list;
+  const out = [];
+  let placed = false;
+  for (const k of list) {
+    if (ROOT_SET.has(k)) {
+      if (!placed) { out.push(ALL_ROOTS); placed = true; }
+    } else {
+      out.push(k);
+    }
+  }
+  return out;
+}
 
 export function isEditable(key) {
   return EDITABLE_SET.has(key);
@@ -70,6 +124,10 @@ export const LEVEL_PRESET_THRESHOLD = (() => {
   for (const key of EDITABLE) {
     if (key === 'fresh_ginger_turmeric') t[key] = THRESHOLD.ginger_turmeric.fresh;
     else if (key in WARNING_THRESHOLD) t[key] = WARNING_THRESHOLD[key];
+    // The split options inherit the old combined category's threshold, so every
+    // level avoids exactly what it avoided before.
+    else if (key === 'onion' || key === 'garlic') t[key] = THRESHOLD.onion_garlic;
+    else if (ROOT_SET.has(key)) t[key] = THRESHOLD.other_root_veg;
     else t[key] = THRESHOLD[key];
   }
   return t;
@@ -118,7 +176,9 @@ function levelOf(strictness) {
 //   3. else                            -> source 'none', NOT answered
 // `all` is the set of foods not permitted for this user (locked + ticked foods);
 // warnings are deliberately not in it — a warning never produces a ✗.
-// Unknown or locked keys inside a stored array are dropped silently on read.
+// Old keys from before the onion/garlic/root-vegetable split are translated
+// (LEGACY_KEYS); other unknown or locked keys inside a stored array are dropped
+// silently on read.
 export function effectiveRestrictions(user) {
   const stored = readStored(user?.restrictions);
   let avoided;
@@ -126,7 +186,7 @@ export function effectiveRestrictions(user) {
   let answered;
 
   if (stored) {
-    avoided = new Set(stored.filter(isEditable));
+    avoided = new Set(expandLegacyKeys(stored).filter(isEditable));
     source = 'form';
     answered = true;
   } else {
@@ -162,7 +222,7 @@ export function effectiveRestrictions(user) {
 // level covers the list (e.g. the user avoids dairy), 'strict'.
 // Never shown to the user and never read while the feature is on.
 export function fallbackLevel(list) {
-  const wanted = [...new Set(list || [])].filter(isEditable);
+  const wanted = expandLegacyKeys(list).filter(isEditable);
   const looseToStrict = [...LEVELS].reverse(); // flex, moderate, strict
   for (const level of looseToStrict) {
     const derived = deriveFromLevel(level);
@@ -232,24 +292,38 @@ export function usesRestrictions(user, prefsOn) {
 // busts the shared cache instead of serving stale rules.
 export const RESTRICTIONS_RULESET_VERSION = 'jain-v7';
 
-// The nine foods that differ between people. Only these make a NEW user's
-// verdict "depends on your list" (spec §6.4); dairy, leafy vegetables and
-// multi-seeded fruit are fine for everyone unless the user opted to avoid them.
-export const LEVEL_DEPENDENT_FOODS = FOOD_KEYS.slice(0, 9);
+// The foods that differ between people: the ones some level avoided. Only these
+// make a NEW user's verdict "depends on your list" (spec §6.4); dairy, leafy
+// vegetables and multi-seeded fruit are fine for everyone unless the user opted
+// to avoid them.
+export const LEVEL_DEPENDENT_FOODS = FOOD_KEYS.filter((k) => LEVEL_PRESET_THRESHOLD[k] > 1);
 
-// The form's three food/warning groups, in page order (spec §7.2).
+// The form's groups, in page order (spec §7.2).
 export const FORM_GROUPS = [
-  { id: 'avoid', titleKey: 'avoid_heading', keys: FOOD_KEYS.slice(0, 9) },
-  { id: 'also',  titleKey: 'also_heading',  keys: FOOD_KEYS.slice(9) },
+  { id: 'avoid', titleKey: 'avoid_heading', keys: AVOID_KEYS },
+  { id: 'roots', titleKey: 'roots_heading', keys: ROOT_KEYS },
+  { id: 'also',  titleKey: 'also_heading',  keys: ALSO_KEYS },
   { id: 'warn',  titleKey: 'warn_heading',  keys: WARNING_KEYS },
 ];
 
 export const LABEL = {
-  onion_garlic: 'Onion & garlic',
+  onion: 'Onion',
+  garlic: 'Garlic',
   potato: 'Potato',
   mushroom: 'Mushrooms',
   honey: 'Honey',
-  other_root_veg: 'Other root vegetables',
+  carrot: 'Carrot',
+  beetroot: 'Beetroot',
+  radish: 'Radish (mooli)',
+  turnip: 'Turnip',
+  yam: 'Yam (suran)',
+  sweet_potato: 'Sweet potato',
+  taro: 'Taro (arbi)',
+  leek: 'Leek',
+  spring_onion: 'Spring onion (white part)',
+  lotus_root: 'Lotus root',
+  water_chestnut: 'Water chestnut',
+  all_roots: 'All root vegetables',
   brinjal_figs: 'Brinjal/eggplant & figs',
   yeast: 'Yeast & fermented foods',
   sprouted_pulses: 'Sprouted pulses',
@@ -266,11 +340,22 @@ export const LABEL = {
 // renderJainRules() so nothing the old prompt listed is lost; the three
 // member lists come straight from MEMBERS.
 export const CATEGORY_TEXT = {
-  onion_garlic: 'Onion & garlic (all forms — powder, extract, flakes)',
+  onion: 'Onion (all forms — powder, extract, flakes)',
+  garlic: 'Garlic (all forms — powder, extract, flakes)',
   potato: 'Potato (including starch, chips, flour)',
   mushroom: 'Mushrooms / fungi',
   honey: 'Honey',
-  other_root_veg: `Other root vegetables (${MEMBERS.other_root_veg})`,
+  carrot: 'Carrot',
+  beetroot: 'Beetroot / beet',
+  radish: 'Radish / mooli',
+  turnip: 'Turnip',
+  yam: 'Yam / suran',
+  sweet_potato: 'Sweet potato',
+  taro: 'Taro / arbi',
+  leek: 'Leek',
+  spring_onion: 'Spring onion (the white part)',
+  lotus_root: 'Lotus root',
+  water_chestnut: 'Water chestnut',
   brinjal_figs: 'Brinjal/eggplant & figs',
   yeast: 'Yeast & fermented foods (yeast extract, vinegar, idli/dosa batter, soy sauce, pickles)',
   sprouted_pulses: 'Sprouted pulses',
@@ -290,7 +375,13 @@ const LOCKED_LINE = 'meat & fish, animal-derived ingredients (gelatin, rennet, i
 
 // The static (cached) rules block for a Jain user on the restrictions path.
 export function renderRestrictionRules() {
-  const cats = FOOD_KEYS.map((k) => `- ${CATEGORY_TEXT[k]}`).join('\n');
+  const line = (k) => `- ${CATEGORY_TEXT[k]}`;
+  const cats = [
+    ...AVOID_KEYS.map(line),
+    '- Root vegetables — each one below is its OWN choice (a user may avoid some and eat others):',
+    ...ROOT_KEYS.map((k) => `  - ${CATEGORY_TEXT[k]}`),
+    ...ALSO_KEYS.map(line),
+  ].join('\n');
   const warns = WARNING_KEYS.map((k) => `- ${LABEL[k]}: ${WARNING_TEXT[k]}`).join('\n');
   return `
 JAIN DIETARY RULES — EACH USER HAS A PERSONAL LIST
@@ -338,8 +429,9 @@ export function renderUserLists(user) {
     ].join('\n');
   }
   const names = (set, keys) => keys.filter((k) => set.has(k)).map((k) => LABEL[k]);
-  const avoided = names(r.foods, FOOD_KEYS);
-  const eats = FOOD_KEYS.filter((k) => !r.foods.has(k)).map((k) => LABEL[k]);
+  const foodNames = (keys) => collapseRoots(keys).map((k) => LABEL[k]);
+  const avoided = foodNames(FOOD_KEYS.filter((k) => r.foods.has(k)));
+  const eats = foodNames(FOOD_KEYS.filter((k) => !r.foods.has(k)));
   const on = names(r.warnings, WARNING_KEYS);
   const off = WARNING_KEYS.filter((k) => !r.warnings.has(k)).map((k) => LABEL[k]);
   return [

@@ -1020,9 +1020,11 @@ UNCLEAR SOURCE — natural flavors, vitamin D3, magnesium stearate, lanolin and 
 
 NEW USER — the profile says the list is NOT SET YET:
 - Judge the always-not-permitted foods normally.
-- An ingredient in onion & garlic, potato, mushrooms, honey, other root vegetables,
-  brinjal & figs, yeast & fermented foods, sprouted pulses, or fresh ginger/turmeric
-  gets a ⚠️ line, never ✗: "⚠️ [ingredient] — [category]: not everyone avoids this".
+- An ingredient that some users avoid gets a ⚠️ line, never ✗: onion, garlic, potato,
+  mushrooms, honey, any root vegetable (carrot, beetroot, radish, turnip, yam, sweet
+  potato, taro, leek, spring onion, lotus root, water chestnut), brinjal & figs, yeast
+  & fermented foods, sprouted pulses, or fresh ginger/turmeric. Write it as
+  "⚠️ [ingredient] — [category]: not everyone avoids this".
   The verdict is ⚠️ UNCERTAIN when at least one such ingredient is present and
   nothing failed.
 - When you wrote at least one such ⚠️ line, end the whole message with

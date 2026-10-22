@@ -2,7 +2,7 @@
 // prefs-messages.js — the WhatsApp text sent after the form is saved
 // (docs/SPEC_INGREDIENT_RESTRICTIONS_2026-10-18.md §7.4). Pure.
 //
-// It lists BOTH sides and what changed, so an accidental untick is visible
+// It lists BOTH sides and what changed (newly flagged AND stopped), so a mistaken tick or untick is visible
 // straight away: a false ✅ is worse than a false ✋.
 // ============================================
 
@@ -15,6 +15,12 @@ export function buildConfirmationText({ lang, before, after }) {
   const foodsOn = FOOD_KEYS.filter((k) => after.foods.has(k));
   const foodsOff = FOOD_KEYS.filter((k) => !after.foods.has(k));
   const warnsOn = WARNING_KEYS.filter((k) => after.warnings.has(k));
+  const added = before
+    ? [
+        ...FOOD_KEYS.filter((k) => after.foods.has(k) && !before.foods.has(k)),
+        ...WARNING_KEYS.filter((k) => after.warnings.has(k) && !before.warnings.has(k)),
+      ]
+    : [];
   const stopped = before
     ? [
         ...FOOD_KEYS.filter((k) => before.foods.has(k) && !after.foods.has(k)),
@@ -28,6 +34,7 @@ export function buildConfirmationText({ lang, before, after }) {
   // same thing twice; the long list only helps when some foods ARE flagged.
   if (foodsOn.length && foodsOff.length) lines.push(t(lang, 'conf_noflag', { list: formatList(lang, foodsOff) }));
   if (warnsOn.length) lines.push(t(lang, 'conf_warn_on', { list: formatList(lang, warnsOn) }));
+  if (added.length) lines.push(t(lang, 'conf_added', { list: formatList(lang, added) }));
   if (stopped.length) lines.push(t(lang, 'conf_stopped', { list: formatList(lang, stopped) }));
   lines.push('', t(lang, 'conf_footer'));
   return lines.join('\n');

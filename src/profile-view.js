@@ -11,7 +11,7 @@
 //  - the only edit path mentioned is the one that exists (the button)
 // ============================================
 
-import { FOOD_KEYS, WARNING_KEYS, effectiveRestrictions } from './restrictions.js';
+import { FOOD_KEYS, WARNING_KEYS, effectiveRestrictions, collapseRoots } from './restrictions.js';
 import { t, label } from './prefs-strings.js';
 
 function formatDate(iso) {
@@ -35,7 +35,7 @@ export function getProfileViewText(user, lang) {
     t(lang, 'profile_title'),
     `${t(lang, 'profile_always_heading')}\n${t(lang, 'profile_always')}`,
     foods.length
-      ? `${t(lang, 'profile_also_heading')}\n${foods.map((k) => `• ${label(lang, k)}`).join('\n')}`
+      ? `${t(lang, 'profile_also_heading')}\n${collapseRoots(foods).map((k) => `• ${label(lang, k)}`).join('\n')}`
       : `${t(lang, 'profile_also_heading')} ${t(lang, 'profile_none')}`,
   ];
   if (warnings.length) {

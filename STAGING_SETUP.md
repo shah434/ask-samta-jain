@@ -1,3 +1,11 @@
+> **Correction (2026-10-22): there is no staging.** The worker described below, `asksamta-jain`
+> (`https://asksamta-jain.greenbitenyc.workers.dev`), is the LIVE bot that real users message.
+> `--env staging` is only the name of its config block in `wrangler.toml`, so every deploy here is
+> a production deploy. The "isolated" KV namespace and separate Supabase project below are simply
+> this bot's own (separate from `ask-samta-ingredients`), not a test copy. See `CLAUDE.md`
+> ("There is no staging") for the deploy checklist, secrets and rollback. The setup steps below
+> are still accurate for re-creating the worker.
+
 # Staging Environment Setup
 
 This guide walks you through setting up the staging environment for local development and testing.

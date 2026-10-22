@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { handlePrefsPage, handlePrefsApi } from '../src/prefs-route.js';
 import { makeBackend, makeEnv, baseUser, liveSession, PHONE } from './helpers/fake-backend.js';
 import { hashPhone } from '../src/utils.js';
-import { EDITABLE } from '../src/restrictions.js';
+import { EDITABLE, ROOT_KEYS } from '../src/restrictions.js';
 
 const ORIGIN = 'https://prefs.example.com';
 let backend;
@@ -90,7 +90,7 @@ describe('GET /prefs — the page', () => {
     setup({ users: [baseUser({ strictness: 'moderate' })] });
     const { html } = await page('tok-live');
     const checked = [...html.matchAll(/value="([a-z_]+)" checked/g)].map((m) => m[1]);
-    expect(checked.sort()).toEqual(['honey', 'mushroom', 'onion_garlic', 'potato', 'unclear_source']);
+    expect(checked.sort()).toEqual(['garlic', 'honey', 'mushroom', 'onion', 'potato', 'unclear_source']);
   });
 
   it('a new user\'s form opens with nothing ticked', async () => {
@@ -243,11 +243,11 @@ describe('POST /api/prefs — request checks', () => {
 
 describe('POST /api/prefs — a successful save', () => {
   it('writes the list, the fallback level, the language and the time, and uses the link up', async () => {
-    const { res, json } = await save({ token: 'tok-live', checked: ['onion_garlic', 'potato', 'mushroom', 'honey'], lang: 'hi' });
+    const { res, json } = await save({ token: 'tok-live', checked: ['onion', 'garlic', 'potato', 'mushroom', 'honey'], lang: 'hi' });
     expect(res.status).toBe(200);
     expect(json).toMatchObject({ ok: true, messageSent: true, waLink: 'https://wa.me/19387770555?text=change%20my%20preferences' });
     const u = userRow();
-    expect(u.restrictions).toEqual(['onion_garlic', 'potato', 'mushroom', 'honey']);
+    expect(u.restrictions).toEqual(['onion', 'garlic', 'potato', 'mushroom', 'honey']);
     expect(u.strictness).toBe('moderate'); // the loosest level at least as strict as this list
     expect(u.language).toBe('hi');
     expect(new Date(u.restrictions_set_at).getTime()).toBeGreaterThan(Date.now() - 5000);
@@ -287,11 +287,11 @@ describe('POST /api/prefs — a successful save', () => {
   });
 
   it('sends the WhatsApp confirmation to the user, listing both sides', async () => {
-    await save({ token: 'tok-live', checked: ['onion_garlic', 'potato'] });
+    await save({ token: 'tok-live', checked: ['onion', 'garlic', 'potato'] });
     expect(backend.state.sent).toHaveLength(1);
     const msg = backend.state.sent[0];
     expect(msg.to).toBe(PHONE);
-    expect(msg.body).toContain("I'll flag: Onion & garlic, Potato.");
+    expect(msg.body).toContain("I'll flag: Onion, Garlic, Potato.");
     expect(msg.body).toContain("I won't flag: Mushrooms,");
     expect(msg.body).toContain('*change my preferences*');
   });
@@ -304,7 +304,7 @@ describe('POST /api/prefs — a successful save', () => {
 
   it('an existing user\'s level counts as their "before" (so removals from it are reported)', async () => {
     setup({ users: [baseUser({ strictness: 'moderate' })] });
-    await save({ token: 'tok-live', checked: ['onion_garlic'] });
+    await save({ token: 'tok-live', checked: ['onion', 'garlic'] });
     const body = backend.state.sent[0].body;
     expect(body).toContain('You stopped flagging: Potato, Mushrooms, Honey, Unclear-source ingredients.');
   });
@@ -352,6 +352,86 @@ describe('POST /api/prefs — a successful save', () => {
     await save({ token: 'tok-live', checked: [] });
     // the row never grows a key for locked foods, in either direction
     expect(userRow().restrictions).toEqual([]);
+  });
+});
+
+describe('POST /api/prefs — the split, old pages, and what changed', () => {
+  it('a page opened BEFORE the split can still post the old combined keys: they are translated, never dropped', async () => {
+    const { res } = await save({ token: 'tok-live', checked: ['onion_garlic', 'other_root_veg', 'potato'] });
+    expect(res.status).toBe(200);
+    const saved = userRow().restrictions;
+    expect(saved).toContain('onion');
+    expect(saved).toContain('garlic');
+    expect(saved).toContain('carrot');
+    expect(saved).toContain('water_chestnut');
+    expect(saved).toContain('potato');
+    expect(saved).not.toContain('onion_garlic');
+    expect(saved).not.toContain('other_root_veg');
+    expect(saved).toHaveLength(2 + 11 + 1);
+  });
+
+  it('each root vegetable can be saved on its own', async () => {
+    await save({ token: 'tok-live', checked: ['beetroot', 'radish'] });
+    expect(userRow().restrictions).toEqual(['beetroot', 'radish']);
+    expect(userRow().strictness).toBe('strict'); // a root vegetable needs the strictest fallback
+  });
+
+  it('onion and garlic can be chosen separately', async () => {
+    await save({ token: 'tok-live', checked: ['garlic'] });
+    expect(userRow().restrictions).toEqual(['garlic']);
+    expect(userRow().strictness).toBe('moderate');
+  });
+
+  it('a list saved before the split reads back as both onion and garlic on the next form', async () => {
+    setup({ users: [baseUser({ restrictions: ['onion_garlic'] })] });
+    const { html } = await page('tok-live');
+    const checked = [...html.matchAll(/value="([a-z_]+)" checked/g)].map((m) => m[1]);
+    expect(checked.sort()).toEqual(['garlic', 'onion']);
+  });
+
+  it('reports what changed against the list they had (a new user: everything ticked is "added")', async () => {
+    const { json } = await save({ token: 'tok-live', checked: ['potato', 'honey'] });
+    expect(json.changes).toEqual({ added: ['potato', 'honey'], removed: [] });
+  });
+
+  it('reports additions AND removals against a saved list', async () => {
+    setup({ users: [baseUser({ restrictions: ['potato', 'honey'] })] });
+    const { json } = await save({ token: 'tok-live', checked: ['honey', 'garlic', 'unclear_source'] });
+    expect(json.changes).toEqual({ added: ['garlic', 'unclear_source'], removed: ['potato'] });
+  });
+
+  it('measures change against the list derived from an existing user\'s level', async () => {
+    setup({ users: [baseUser({ strictness: 'moderate' })] });
+    const { json } = await save({ token: 'tok-live', checked: ['onion', 'garlic', 'potato', 'mushroom', 'honey', 'unclear_source'] });
+    expect(json.changes).toEqual({ added: [], removed: [] }); // saving what they already had changes nothing
+  });
+
+  it('folds all eleven root vegetables into one entry in the change list', async () => {
+    setup({ users: [baseUser({ restrictions: ['potato'] })] });
+    const { json } = await save({ token: 'tok-live', checked: ['potato', ...ROOT_KEYS] });
+    expect(json.changes.added).toEqual(['all_roots']);
+    setup({ users: [baseUser({ restrictions: ROOT_KEYS })] });
+    const second = await save({ token: 'tok-live', checked: [] });
+    expect(second.json.changes.removed).toEqual(['all_roots']);
+  });
+
+  it('a partial change is listed by name', async () => {
+    setup({ users: [baseUser({ restrictions: ['carrot', 'turnip'] })] });
+    const { json } = await save({ token: 'tok-live', checked: ['carrot', 'yam'] });
+    expect(json.changes).toEqual({ added: ['yam'], removed: ['turnip'] });
+  });
+
+  it('the WhatsApp confirmation names what was newly flagged as well as what was stopped', async () => {
+    setup({ users: [baseUser({ restrictions: ['potato'] })] });
+    await save({ token: 'tok-live', checked: ['honey'] });
+    const body = backend.state.sent[0].body;
+    expect(body).toContain('Newly flagged: Honey.');
+    expect(body).toContain('You stopped flagging: Potato.');
+  });
+
+  it('the answer carries nothing but keys and the wa.me link (no personal text)', async () => {
+    const { json } = await save({ token: 'tok-live', checked: ['potato'] });
+    expect(Object.keys(json).sort()).toEqual(['changes', 'messageSent', 'ok', 'waLink']);
   });
 });
 

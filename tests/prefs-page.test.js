@@ -3,7 +3,7 @@
 // ============================================
 import { describe, it, expect } from 'vitest';
 import { renderPrefsPage, renderDeadPage, escapeHtml, jsonForScript, waLinkFor } from '../src/prefs-page.js';
-import { EDITABLE, FOOD_KEYS, WARNING_KEYS } from '../src/restrictions.js';
+import { EDITABLE, FOOD_KEYS, WARNING_KEYS, ROOT_KEYS } from '../src/restrictions.js';
 import { LANGS, STR } from '../src/prefs-strings.js';
 
 const WA = 'https://wa.me/19387770555?text=change%20my%20preferences';
@@ -18,7 +18,7 @@ describe('renderPrefsPage', () => {
   it('has one checkbox per editable key, in catalog order', () => {
     const values = [...html.matchAll(/<input type="checkbox" name="k" value="([a-z_]+)"/g)].map((m) => m[1]);
     expect(values).toEqual(EDITABLE);
-    expect(values).toHaveLength(15);
+    expect(values).toHaveLength(26);
   });
 
   it('pre-ticks exactly the keys it is given', () => {
@@ -59,7 +59,9 @@ describe('renderPrefsPage', () => {
   it('renders in the user\'s language, with the English name in brackets', () => {
     const hi = page({ lang: 'hi' });
     expect(hi).toContain('<html lang="hi">');
-    expect(hi).toContain('प्याज़ और लहसुन (onion &amp; garlic)');
+    expect(hi).toContain('प्याज़ (onion)');
+    expect(hi).toContain('लहसुन (garlic)');
+    expect(hi).toContain('मूली (radish)');
     expect(hi).toContain(STR.hi.save);
     const gu = page({ lang: 'gu' });
     expect(gu).toContain('<html lang="gu">');
@@ -94,6 +96,87 @@ describe('renderPrefsPage', () => {
   it('the Save call posts JSON to /api/prefs with the token', () => {
     expect(html).toContain("fetch('/api/prefs'");
     expect(html).toContain("'Content-Type': 'application/json'");
+  });
+});
+
+describe('the split: onion, garlic and root vegetables', () => {
+  const html = page({ ticked: new Set(['onion', 'carrot']) });
+
+  it('onion and garlic are two separate checkboxes, and the old combined one is gone', () => {
+    expect(html).toContain('value="onion"');
+    expect(html).toContain('value="garlic"');
+    expect(html).not.toContain('value="onion_garlic"');
+    expect(html).not.toContain('value="other_root_veg"');
+  });
+
+  it('every root vegetable is its own checkbox, inside a Root vegetables group', () => {
+    const group = html.match(/<div class="card" data-group="roots">([\s\S]*?)<\/div>/)[1];
+    const inGroup = [...group.matchAll(/value="([a-z_]+)"/g)].map((m) => m[1]);
+    expect(inGroup).toEqual(ROOT_KEYS);
+    expect(inGroup).toHaveLength(11);
+    // and none of them leaked into another group
+    const outside = html.replace(group, '');
+    for (const k of ROOT_KEYS) expect(outside).not.toContain(`value="${k}"`);
+  });
+
+  it('the Root vegetables group has a heading, a hint, and Tick all / Clear all', () => {
+    expect(html).toContain(STR.en.roots_heading);
+    expect(html).toContain(STR.en.roots_hint);
+    expect(html).toContain('data-tick="roots"');
+    expect(html).toContain('data-clear="roots"');
+    expect(html).toContain(STR.en.tick_all);
+    expect(html).toContain(STR.en.clear_all);
+  });
+
+  it('only the root vegetable group has Tick all / Clear all', () => {
+    expect((html.match(/data-tick=/g) || []).length).toBe(1);
+    expect((html.match(/data-clear=/g) || []).length).toBe(1);
+  });
+
+  it('pre-ticks individual root vegetables', () => {
+    const checked = [...html.matchAll(/value="([a-z_]+)" checked/g)].map((m) => m[1]);
+    expect(checked.sort()).toEqual(['carrot', 'onion']);
+  });
+
+  it('the groups come in the order: avoid, root vegetables, also avoid, warnings', () => {
+    const order = [...html.matchAll(/data-group="([a-z]+)"/g)].map((m) => m[1]);
+    expect(order).toEqual(['avoid', 'roots', 'also', 'warn']);
+  });
+
+  it('hi/gu names for every root vegetable carry the English name in brackets', () => {
+    const d = dataOf(html);
+    for (const k of ROOT_KEYS) {
+      expect(d.i18n.hi[`cat_${k}`], k).toMatch(/\(.+\)$/);
+      expect(d.i18n.gu[`cat_${k}`], k).toMatch(/\(.+\)$/);
+    }
+  });
+});
+
+describe('what changed, on the saved screen', () => {
+  const html = page();
+  const d = dataOf(html);
+
+  it('has a place for it and the strings to fill it, in every language', () => {
+    expect(html).toContain('id="changes"');
+    for (const l of LANGS) {
+      for (const k of ['saved_added', 'saved_removed', 'saved_nochange']) {
+        expect(d.i18n[l][k], `${l}.${k}`).toBeTruthy();
+      }
+      expect(d.i18n[l].cat_all_roots).toBeTruthy();
+    }
+  });
+
+  it('the page script fills it from the server\'s answer', () => {
+    expect(html).toContain('res.j.changes');
+    expect(html).toContain('renderChanges');
+  });
+
+  it('every option (foods, warnings and "all root vegetables") has a name on the page, so any change can be named', () => {
+    for (const l of LANGS) {
+      for (const k of [...FOOD_KEYS, ...WARNING_KEYS, 'all_roots']) {
+        expect(d.i18n[l][`cat_${k}`], `${l}.cat_${k}`).toBeTruthy();
+      }
+    }
   });
 });
 

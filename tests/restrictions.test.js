@@ -5,17 +5,26 @@
 // ============================================
 import { describe, it, expect } from 'vitest';
 import {
-  LOCKED, EDITABLE, FOOD_KEYS, WARNING_KEYS, isEditable, LEVEL_PRESET_THRESHOLD, deriveFromLevel,
+  LOCKED, EDITABLE, FOOD_KEYS, WARNING_KEYS, ROOT_KEYS, LEGACY_KEYS, ALL_ROOTS, LEVEL_DEPENDENT_FOODS,
+  isEditable, expandLegacyKeys, collapseRoots, LEVEL_PRESET_THRESHOLD, deriveFromLevel,
   effectiveRestrictions, fallbackLevel, prefsEnabledFor, usesRestrictions,
 } from '../src/restrictions.js';
-import { THRESHOLD, LEVELS, ORDINAL } from '../src/strictness.js';
+import { THRESHOLD, MEMBERS, LEVELS, ORDINAL } from '../src/strictness.js';
+
+// What each OLD combined category became (written out here, not read from the
+// module under test, so the test is an independent check).
+const SPLIT = {
+  onion_garlic: ['onion', 'garlic'],
+  other_root_veg: ['carrot', 'beetroot', 'radish', 'turnip', 'yam', 'sweet_potato', 'taro', 'leek', 'spring_onion', 'lotus_root', 'water_chestnut'],
+};
 
 describe('catalog', () => {
-  it('has 12 food keys + 3 warning keys = 15 editable, and 4 locked, no overlap, no duplicates', () => {
-    expect(FOOD_KEYS).toHaveLength(12);
+  it('has 23 food keys + 3 warning keys = 26 editable, and 4 locked, no overlap, no duplicates', () => {
+    expect(FOOD_KEYS).toHaveLength(23);
+    expect(ROOT_KEYS).toHaveLength(11);
     expect(WARNING_KEYS).toEqual(['unclear_source', 'eating_after_sunset', 'milk_with_pulses']);
     expect(EDITABLE).toEqual([...FOOD_KEYS, ...WARNING_KEYS]);
-    expect(new Set(EDITABLE).size).toBe(15);
+    expect(new Set(EDITABLE).size).toBe(26);
     expect(LOCKED).toHaveLength(4);
     expect(EDITABLE.filter((k) => LOCKED.includes(k))).toEqual([]);
   });
@@ -33,10 +42,11 @@ describe('catalog', () => {
     expect(EDITABLE).not.toContain('ginger_turmeric');
   });
 
-  it('every food key except ginger copies THRESHOLD exactly (no retyping drift)', () => {
-    for (const key of FOOD_KEYS.filter((k) => k !== 'fresh_ginger_turmeric')) {
-      expect(LEVEL_PRESET_THRESHOLD[key]).toBe(THRESHOLD[key]);
-    }
+  it('every food key copies its THRESHOLD entry exactly (no retyping drift); the split keys use their old combined category', () => {
+    const plain = FOOD_KEYS.filter((k) => !['fresh_ginger_turmeric', 'onion', 'garlic', ...ROOT_KEYS].includes(k));
+    for (const key of plain) expect(LEVEL_PRESET_THRESHOLD[key], key).toBe(THRESHOLD[key]);
+    for (const key of SPLIT.onion_garlic) expect(LEVEL_PRESET_THRESHOLD[key], key).toBe(THRESHOLD.onion_garlic);
+    for (const key of SPLIT.other_root_veg) expect(LEVEL_PRESET_THRESHOLD[key], key).toBe(THRESHOLD.other_root_veg);
   });
 
   it('warning keys are not in strictness.js; their thresholds come from the old prompt text', () => {
@@ -55,17 +65,20 @@ describe('catalog', () => {
 });
 
 describe('deriveFromLevel — the table in spec §5', () => {
-  it('Strict avoids the nine level-dependent foods and turns on all three warnings', () => {
+  it('Strict avoids every level-dependent food (onion, garlic and every root vegetable included) and turns on all three warnings', () => {
     expect([...deriveFromLevel('strict')].sort()).toEqual([
       'brinjal_figs', 'eating_after_sunset', 'fresh_ginger_turmeric', 'honey', 'milk_with_pulses',
-      'mushroom', 'onion_garlic', 'other_root_veg', 'potato', 'sprouted_pulses', 'unclear_source', 'yeast',
-    ]);
+      'mushroom', 'onion', 'garlic', 'potato', 'sprouted_pulses', 'unclear_source', 'yeast',
+      ...SPLIT.other_root_veg,
+    ].sort());
+    expect(deriveFromLevel('strict').size).toBe(23);
   });
 
-  it('Moderate avoids onion/garlic, potato, mushroom, honey and warns on unclear sources only', () => {
+  it('Moderate avoids onion, garlic, potato, mushroom, honey and warns on unclear sources only (no root vegetable)', () => {
     expect([...deriveFromLevel('moderate')].sort()).toEqual(
-      ['honey', 'mushroom', 'onion_garlic', 'potato', 'unclear_source']
+      ['garlic', 'honey', 'mushroom', 'onion', 'potato', 'unclear_source']
     );
+    for (const k of SPLIT.other_root_veg) expect(deriveFromLevel('moderate').has(k), k).toBe(false);
   });
 
   it('Flexible avoids nothing beyond the locked four', () => {
@@ -117,17 +130,22 @@ describe('verdict equivalence with the old rule (the "nothing changes on deploy"
     }
   });
 
-  it('the old rule agrees with the ORIGINAL THRESHOLD table, not just the copy', () => {
+  it('the old rule agrees with the ORIGINAL THRESHOLD table, not just the copy (each old combined category now means all of its parts)', () => {
     for (const level of LEVELS) {
+      const eff = effectiveRestrictions({ strictness: level });
       for (const [key, thr] of Object.entries(THRESHOLD)) {
         if (typeof thr === 'object') {
           const fresh = ORDINAL[level] >= thr.fresh;
-          expect(effectiveRestrictions({ strictness: level }).avoided.has('fresh_ginger_turmeric')).toBe(!fresh);
+          expect(eff.avoided.has('fresh_ginger_turmeric')).toBe(!fresh);
+        } else if (key in SPLIT) {
+          for (const part of SPLIT[key]) {
+            expect(eff.avoided.has(part), `${level}/${key}→${part}`).toBe(ORDINAL[level] < thr);
+          }
         } else if (EDITABLE.includes(key)) {
-          expect(effectiveRestrictions({ strictness: level }).avoided.has(key), `${level}/${key}`).toBe(ORDINAL[level] < thr);
+          expect(eff.avoided.has(key), `${level}/${key}`).toBe(ORDINAL[level] < thr);
         } else {
           // locked: never allowed at any level, always in `all`
-          expect(effectiveRestrictions({ strictness: level }).all.has(key), `${level}/${key}`).toBe(true);
+          expect(eff.all.has(key), `${level}/${key}`).toBe(true);
         }
       }
     }
@@ -161,7 +179,7 @@ describe('effectiveRestrictions', () => {
       const r = effectiveRestrictions({ restrictions, strictness: 'moderate' });
       expect(r.source).toBe('level');
       expect(r.answered).toBe(true);
-      expect(r.avoided.has('onion_garlic')).toBe(true);
+      expect(r.avoided.has('onion') && r.avoided.has('garlic')).toBe(true);
     }
     expect(effectiveRestrictions({ strictness: 'moderate' }).source).toBe('level');
   });
@@ -204,7 +222,7 @@ describe('effectiveRestrictions', () => {
   });
 
   it('legacy level spellings still resolve (very_strict → strict, relaxed → flex)', () => {
-    expect(effectiveRestrictions({ strictness: 'very_strict' }).avoided.has('other_root_veg')).toBe(true);
+    expect(effectiveRestrictions({ strictness: 'very_strict' }).avoided.has('carrot')).toBe(true);
     expect(effectiveRestrictions({ strictness: 'relaxed' }).avoided.size).toBe(0);
     expect(effectiveRestrictions({ strictness: 'flexible' }).avoided.size).toBe(0);
   });
@@ -220,12 +238,110 @@ describe('effectiveRestrictions', () => {
   });
 });
 
+describe('the split: onion, garlic and each root vegetable are their own options', () => {
+  it('no vegetable was lost: the new root options are exactly the old list\'s members', () => {
+    // MEMBERS.other_root_veg is the old combined list, e.g. "radish/mooli, yam/suran, spring-onion whites"
+    const oldMembers = MEMBERS.other_root_veg.split(',').map((m) => m.trim());
+    expect(oldMembers).toHaveLength(ROOT_KEYS.length);
+    expect(ROOT_KEYS).toEqual(SPLIT.other_root_veg);
+    // spot-check the names that carry two spellings or a qualifier
+    expect(oldMembers).toContain('radish/mooli');
+    expect(oldMembers).toContain('spring-onion whites');
+    expect(ROOT_KEYS).toContain('radish');
+    expect(ROOT_KEYS).toContain('spring_onion');
+  });
+
+  it('the old combined keys are no longer options', () => {
+    expect(isEditable('onion_garlic')).toBe(false);
+    expect(isEditable('other_root_veg')).toBe(false);
+    expect(EDITABLE).not.toContain('onion_garlic');
+    expect(EDITABLE).not.toContain('other_root_veg');
+    expect(EDITABLE).toContain('onion');
+    expect(EDITABLE).toContain('garlic');
+  });
+
+  it('LEGACY_KEYS says what each old key became', () => {
+    expect(LEGACY_KEYS).toEqual(SPLIT);
+  });
+
+  it('a list saved BEFORE the split still avoids what it avoided (never "avoid nothing")', () => {
+    const r = effectiveRestrictions({ restrictions: ['onion_garlic'] });
+    expect([...r.foods].sort()).toEqual(['garlic', 'onion']);
+    expect(r.answered).toBe(true);
+    expect(r.source).toBe('form');
+
+    const roots = effectiveRestrictions({ restrictions: ['other_root_veg'] });
+    expect([...roots.foods].sort()).toEqual([...SPLIT.other_root_veg].sort());
+  });
+
+  it('old and new keys mix, de-duplicate, and unknown keys are still dropped', () => {
+    const r = effectiveRestrictions({ restrictions: ['onion_garlic', 'onion', 'potato', 'made_up', 'meat_fish', 'unclear_source'] });
+    expect([...r.foods].sort()).toEqual(['garlic', 'onion', 'potato']);
+    expect([...r.warnings]).toEqual(['unclear_source']);
+  });
+
+  it('a double-encoded old list is translated too', () => {
+    expect([...effectiveRestrictions({ restrictions: '["onion_garlic"]' }).foods].sort()).toEqual(['garlic', 'onion']);
+  });
+
+  it('fallbackLevel understands an old list (rolling back never loosens it)', () => {
+    expect(fallbackLevel(['onion_garlic'])).toBe('moderate');
+    expect(fallbackLevel(['other_root_veg'])).toBe('strict');
+  });
+
+  it('expandLegacyKeys: translates, de-duplicates, ignores non-strings, leaves new keys alone', () => {
+    expect(expandLegacyKeys(['onion_garlic']).sort()).toEqual(['garlic', 'onion']);
+    expect(expandLegacyKeys(['onion', 'onion_garlic'])).toHaveLength(2);
+    expect(expandLegacyKeys(['potato', 7, null, {}, 'carrot'])).toEqual(['potato', 'carrot']);
+    expect(expandLegacyKeys(undefined)).toEqual([]);
+    expect(expandLegacyKeys([])).toEqual([]);
+  });
+
+  it('levels keep their meaning: Moderate avoids onion and garlic but no root vegetable; Strict avoids all of them', () => {
+    const mod = effectiveRestrictions({ strictness: 'moderate' });
+    expect(mod.foods.has('onion') && mod.foods.has('garlic')).toBe(true);
+    expect(ROOT_KEYS.some((k) => mod.foods.has(k))).toBe(false);
+    const strict = effectiveRestrictions({ strictness: 'strict' });
+    expect(ROOT_KEYS.every((k) => strict.foods.has(k))).toBe(true);
+    expect(effectiveRestrictions({ strictness: 'flex' }).foods.size).toBe(0);
+  });
+
+  it('a user can avoid some root vegetables and not others', () => {
+    const r = effectiveRestrictions({ restrictions: ['beetroot', 'radish'] });
+    expect([...r.foods].sort()).toEqual(['beetroot', 'radish']);
+    expect(r.all.has('carrot')).toBe(false);
+  });
+
+  it('the foods that make a new user\'s verdict "depends on your list" are the level-dependent ones', () => {
+    expect(LEVEL_DEPENDENT_FOODS).toHaveLength(20); // 23 foods minus dairy, leafy vegetables, multi-seeded fruit
+    for (const k of ['onion', 'garlic', 'potato', ...ROOT_KEYS]) expect(LEVEL_DEPENDENT_FOODS).toContain(k);
+    for (const k of ['dairy', 'leafy_veg', 'multi_seed_fruit']) expect(LEVEL_DEPENDENT_FOODS).not.toContain(k);
+  });
+});
+
+describe('collapseRoots (display only)', () => {
+  it('replaces all eleven with one entry, at the position of the first', () => {
+    expect(collapseRoots(['onion', ...ROOT_KEYS, 'honey'])).toEqual(['onion', ALL_ROOTS, 'honey']);
+    expect(ALL_ROOTS).toBe('all_roots');
+  });
+  it('leaves a partial set as it is', () => {
+    expect(collapseRoots(['carrot', 'yam'])).toEqual(['carrot', 'yam']);
+    expect(collapseRoots(ROOT_KEYS.slice(0, 10))).toEqual(ROOT_KEYS.slice(0, 10));
+  });
+  it('handles empty and missing input', () => {
+    expect(collapseRoots([])).toEqual([]);
+    expect(collapseRoots(undefined)).toEqual([]);
+  });
+});
+
 describe('fallbackLevel — rollback never more lenient than the list', () => {
   it('examples', () => {
     expect(fallbackLevel([])).toBe('flex');
     expect(fallbackLevel(['potato'])).toBe('moderate');
-    expect(fallbackLevel(['onion_garlic', 'potato', 'mushroom', 'honey'])).toBe('moderate');
-    expect(fallbackLevel(['other_root_veg'])).toBe('strict');
+    expect(fallbackLevel(['onion', 'garlic', 'potato', 'mushroom', 'honey'])).toBe('moderate');
+    expect(fallbackLevel(['onion'])).toBe('moderate');
+    expect(fallbackLevel(['carrot'])).toBe('strict');
+    expect(fallbackLevel(['garlic', 'beetroot'])).toBe('strict');
     expect(fallbackLevel(['unclear_source'])).toBe('moderate');
     expect(fallbackLevel(['potato', 'unclear_source'])).toBe('moderate');
     expect(fallbackLevel(['eating_after_sunset'])).toBe('strict');
@@ -239,21 +355,40 @@ describe('fallbackLevel — rollback never more lenient than the list', () => {
     expect(fallbackLevel(['made_up', 'meat_fish'])).toBe('flex');
   });
 
-  it('for EVERY subset of the 15 editable keys: the level covers the list and no looser level does', () => {
-    const n = EDITABLE.length;
-    for (let mask = 0; mask < 1 << n; mask++) {
-      const list = EDITABLE.filter((_, i) => mask & (1 << i));
-      const level = fallbackLevel(list);
-      const derived = deriveFromLevel(level);
-      const covers = list.every((k) => derived.has(k));
-      // 'strict' is allowed to NOT cover (when nothing does); every other level must cover
-      if (level !== 'strict') expect(covers, `${level} ${list}`).toBe(true);
-      // loosest: any strictly looser level must fail to cover
-      const looser = LEVELS.filter((l) => ORDINAL[l] > ORDINAL[level]);
-      for (const l of looser) {
-        const d = deriveFromLevel(l);
-        expect(list.every((k) => d.has(k)), `${l} should not cover ${list}`).toBe(false);
-      }
+  // The property: the level fallbackLevel returns avoids at least everything the
+  // list does (so rolling back can never be more lenient), and no looser level
+  // would do. Trying EVERY list is no longer possible (26 options is 67 million
+  // lists), so: every single option, every pair, and 20,000 reproducible random
+  // lists. Levels are nested and each option has ONE threshold, so what matters is
+  // the strictest option in the list; singles and pairs cover every combination of
+  // thresholds, and the random lists cover big mixed ones.
+  function checkFallback(list) {
+    const level = fallbackLevel(list);
+    const derived = deriveFromLevel(level);
+    // 'strict' is allowed NOT to cover (when nothing does); every other level must
+    if (level !== 'strict') {
+      expect(list.every((k) => derived.has(k)), `${level} must cover ${list}`).toBe(true);
+    }
+    // loosest: any strictly looser level must fail to cover
+    for (const l of LEVELS.filter((x) => ORDINAL[x] > ORDINAL[level])) {
+      const d = deriveFromLevel(l);
+      expect(list.every((k) => d.has(k)), `${l} should not cover ${list}`).toBe(false);
+    }
+  }
+
+  it('the level covers the list and no looser level does: every single option and every pair', () => {
+    for (const a of EDITABLE) {
+      checkFallback([a]);
+      for (const b of EDITABLE) if (a < b) checkFallback([a, b]);
+    }
+  });
+
+  it('...and for 20,000 reproducible random lists of every size', () => {
+    let seed = 20261022;
+    const next = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
+    for (let n = 0; n < 20000; n++) {
+      const density = next(); // from near-empty to near-full lists
+      checkFallback(EDITABLE.filter(() => next() < density));
     }
   });
 });
