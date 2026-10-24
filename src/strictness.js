@@ -11,6 +11,7 @@
 // regexes — imports from here. Nothing hardcodes the level names elsewhere.
 // ============================================
 
+export const STRICTNESS_SCHEMA_VERSION = 6;
 // Bump on any rule change. Embedded in the cached prompt block so a deploy
 // busts the 1h shared cache instead of serving stale rules.
 export const RULESET_VERSION = 'jain-v6';
@@ -61,45 +62,6 @@ export const MEMBERS = {
   leafy_veg:        'spinach/palak, fenugreek/methi, coriander, mint, cabbage, lettuce, curry leaves, dill, amaranth/chauli, kale',
 };
 
-// ── Gated-ingredient backstop ──────────────────────────────────────────────
-// Named foods whose Jain threshold the CODE can assert with high confidence,
-// for the verdict-correction backstop in rebuild-food.js. Claude occasionally
-// drops the DERIVATIVES RULE ("potato starch = potato") and marks a
-// Flexible-only food ✓ safe for a sub-Flexible user (e.g. "✓ Potato starch —
-// permitted at Moderate"). The other correction guards miss it because the
-// line is self-consistently wrong (a ✓ with a POSITIVE "permitted at <their
-// own level>" claim — no ✗, no "not permitted" phrasing). These patterns let
-// the code catch it from the threshold table.
-//
-// Derivative forms (starch, flour, powder, extract, juice) match via the bare
-// food word. Negative lookbehinds guard the lookalikes that belong to a LOOSER
-// category: sweet potato & spring/green onion are other_root_veg (threshold 2),
-// not the Flexible-only bulb; "honeydew" is not honey (no word boundary trips it).
-export const GATED_INGREDIENTS = [
-  { food: 'potato',   threshold: THRESHOLD.potato,       re: /(?<!sweet[\s-])\bpotato\b/i },
-  { food: 'onion',    threshold: THRESHOLD.onion_garlic, re: /(?<!spring[\s-])(?<!green\s)\bonion\b/i },
-  { food: 'garlic',   threshold: THRESHOLD.onion_garlic, re: /\bgarlic\b/i },
-  { food: 'mushroom', threshold: THRESHOLD.mushroom,     re: /\bmushroom\b/i },
-  { food: 'honey',    threshold: THRESHOLD.honey,        re: /\bhoney\b/i },
-];
-
-// Pure: given one response line and the user's ordinal, return the offending
-// food name when the line is a ✓ (allowed) ingredient line naming a gated food
-// whose threshold exceeds the user's level; otherwise null. Only ✓ lines
-// qualify — a ⚠️/✗ line already flags the food correctly.
-export function gatedViolationInLine(line, userOrdinal) {
-  if (!/^✓/.test(line || '')) return null;
-  // Skip lines with a negation/exclusion cue: "onion-free", "no garlic",
-  // "not potato", "contains no onion, garlic, or potato". The food word is
-  // being ruled OUT, not listed as present — regex can't parse the negation,
-  // so we conservatively decline to flip. Worst case we miss a real violation
-  // buried in such a line and fall back to Claude's verdict — no worse than
-  // before this guard, and it avoids wrongly rejecting a genuinely safe food.
-  if (/\b(?:no|not|without|free)\b/i.test(line)) return null;
-  const hit = GATED_INGREDIENTS.find(g => g.threshold > userOrdinal && g.re.test(line));
-  return hit ? hit.food : null;
-}
-
 // ── Parsing ──────────────────────────────────────────────────────────────
 // Accepts a number 1–3, a canonical key, a label, or a common synonym.
 // Old 5-level synonyms (very strict, monk, maharaj, relaxed) are kept so
@@ -127,23 +89,35 @@ export function parseStrictnessInput(text) {
 export const LEVEL_WORD_PATTERN =
   '(?:very[ -]?strict|monk(?:[ -]level)?|maharaj|strict|moderate|flexible|flex|relaxed|relax)';
 
+export function isValidLevel(key) {
+  return LEVELS.includes(key);
+}
+
 // ── Reactive strictness ask ────────────────────────────────────────────────
-// Pure decision: append the "specify your diet" nudge this turn?
-// We nudge ONLY when the level genuinely changes the answer — signalled by
-// the MULTILEVEL marker Claude emits for a level-dependent food/label/
-// medicine verdict. Safe-at-all-levels and never-permitted answers carry no
-// marker, so they never trigger a nudge. No lifetime cap — every MULTILEVEL
-// verdict to an unset user gets the nudge, since it's a low-friction inline
-// button rather than a blocking question.
+// How many times, across a user's whole life, we may append the "what's your
+// strictness?" question before giving up. A persistent counter (users.
+// strictness_ask_count) enforces this — the transient strictness pending only
+// prevents a double-ask while one question is still open.
+export const STRICTNESS_ASK_MAX = 3;
+
+// Pure decision: append the strictness question this turn?
+// We ask ONLY when the level genuinely changes the answer — signalled by the
+// MULTILEVEL marker Claude emits for a level-dependent food/label/medicine
+// verdict. Safe-at-all-levels and never-permitted answers carry no marker, so
+// they never trigger an ask. Bounded by STRICTNESS_ASK_MAX.
 export function shouldAskStrictness({
   strictnessSet,
   multiLevelVerdict,
+  askCount = 0,
+  alreadyAsked = false,
   isFasting = false,
   isGreeting = false,
 }) {
   return (
     !strictnessSet &&
     !!multiLevelVerdict &&
+    askCount < STRICTNESS_ASK_MAX &&
+    !alreadyAsked &&
     !isFasting &&
     !isGreeting
   );

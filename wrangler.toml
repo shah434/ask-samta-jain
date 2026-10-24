@@ -9,8 +9,18 @@ compatibility_date = "2024-01-01"
 crons = ["0 0 * * *", "*/15 * * * *"]
 
 [vars]
-# Public link appended to label-scan verdicts (see verdictFooter).
-BOT_WA_LINK = "www.isitjain.us"
+# Public click-to-chat link appended to label-scan verdicts (see verdictFooter).
+BOT_WA_LINK = "wa.me/19387770555"
+# Ingredient-list form (docs/SPEC_INGREDIENT_RESTRICTIONS_*). "false" = off for
+# everyone (every user stays on the strictness levels); "testers" = only the phone
+# hashes in PREFS_TESTERS; "true" = every Jain user. Absence means off. Read in ONE
+# place (src/restrictions.js prefsEnabledFor); changing it needs a deploy.
+# NOTE (2026-10-22): the LIVE worker is `asksamta-jain`, i.e. the [env.staging] block
+# below — there is no separate staging environment. A Worker named "greenbite" (this
+# top-level block) does not exist on the Cloudflare account, so these top-level values
+# are not what runs. The values that matter are in [env.staging.vars].
+PREFS_ENABLED = "false"
+PREFS_TESTERS = ""
 
 [[kv_namespaces]]
 binding = "KV"
@@ -23,17 +33,25 @@ enabled = true
 invocation_logs = true
 
 [env.staging]
-name = "greenbite-staging"
+name = "asksamta-jain"
 
 # Named environments do NOT inherit top-level [vars] — must repeat here.
-# Points at the PROD site on purpose: the footer's job is to lead forwarded
+# Points at the PROD number on purpose: the footer's job is to lead forwarded
 # verdicts back to the public bot, even when testing from staging.
 [env.staging.vars]
-BOT_WA_LINK = "www.isitjain.us"
+BOT_WA_LINK = "wa.me/19387770555"
+# Ingredient-list form. THIS BLOCK IS THE LIVE WORKER (asksamta-jain), despite the
+# "staging" name. Deployed ON ("true") on 2026-10-22: every Jain user is on the new
+# prompt. To limit it, set "testers" and list phone hashes in PREFS_TESTERS
+# (node scripts/phone-hash.mjs <number>); to switch it off, set "false". Either needs
+# a redeploy (npx wrangler deploy --env staging). PREFS_ORIGIN is the address the form
+# links use; PREFS_WA_NUMBER (digits of the bot's WhatsApp number) adds a "back to
+# WhatsApp" button on the page.
+PREFS_ENABLED = "true"
+PREFS_TESTERS = ""
+PREFS_ORIGIN = "https://asksamta-jain.greenbitenyc.workers.dev"
+PREFS_WA_NUMBER = "19387770555"
 
 [[env.staging.kv_namespaces]]
 binding = "KV"
 id = "b7ce005ab1b848bf99d7430dc91a7111"
-
-[env.staging.triggers]
-crons = []

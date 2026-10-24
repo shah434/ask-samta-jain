@@ -233,31 +233,6 @@ function toPlace(r) {
 // Format the ambiguous-case candidate list into the WhatsApp picker text.
 // Includes the "add state/country if yours isn't listed" nudge so users
 // whose city falls outside the top 4 know how to narrow it down.
-// List-message form of the ambiguous-city picker. Row ids are '1'..'4' — the
-// exact tokens the city_pick pending already accepts, so a tap and a typed
-// number are identical downstream. fallbackText is the classic numbered
-// picker, sent if the interactive message fails.
-export function formatCandidateList(cityRaw, candidates) {
-  const labels = candidates.map(c => `${c.admin1 || ''}|${c.country || ''}`);
-  const hasDupe = (i) => labels.some((l, j) => j !== i && l === labels[i]);
-  const rows = candidates.map((c, i) => {
-    const region = c.admin1
-      ? (hasDupe(i) && c.admin2 ? `${c.admin2}, ${c.admin1}` : c.admin1)
-      : '';
-    return {
-      id: String(i + 1),
-      title: c.name,
-      description: [region, c.country].filter(Boolean).join(', '),
-    };
-  });
-  return {
-    body: `I found a few places called "${cityRaw}". Which one?\n\nIf yours isn't listed, type a more specific name — e.g. *Columbus, Ohio* or *Columbus, GA*.`,
-    buttonLabel: 'Choose your city',
-    rows,
-    fallbackText: formatCandidatePicker(cityRaw, candidates),
-  };
-}
-
 export function formatCandidatePicker(cityRaw, candidates) {
   // Show admin2 (county/district) when two entries share the same admin1+country.
   const labels = candidates.map(c => `${c.admin1 || ''}|${c.country || ''}`);

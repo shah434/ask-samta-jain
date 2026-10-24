@@ -16,12 +16,13 @@ create table if not exists events (
 create index if not exists events_phone_ts on events (phone_hash, ts);
 create index if not exists events_ts on events (ts);
 
--- RLS is ON. The worker's SUPABASE_KEY is the service_role key (switched
--- 2026-07-03 in BOTH the Cloudflare secret and the GitHub Actions secret —
--- the deploy workflow re-pushes secrets on every merge, so updating only one
--- place silently reverts). service_role bypasses RLS; anon/public get nothing.
-alter table events enable row level security;
-revoke all on events from anon, authenticated;
+-- RLS deliberately NOT enabled: prod's SUPABASE_KEY is the anon key, and RLS
+-- with no policies blocks its inserts (found live 2026-07-03: every event
+-- insert 401'd until RLS was disabled). The table holds only hashed phones +
+-- journey names — nothing sensitive; the Supabase keys are the only access.
+-- If the worker ever moves to a service_role key, re-enable RLS. If an older
+-- copy of this migration enabled it, run:
+--   alter table events disable row level security;
 
 -- Starter views ---------------------------------------------------------------
 
@@ -50,10 +51,3 @@ select f.cohort_week,
 from firsts f
 join activity a using (phone_hash)
 group by 1, 2 order by 1 desc, 2;
-
--- View hardening (must come AFTER the views are created): views respect the
--- base table's security and are dashboard-only — the worker never reads them.
-alter view daily_actives       set (security_invoker = on);
-alter view weekly_journey_mix  set (security_invoker = on);
-alter view weekly_retention    set (security_invoker = on);
-revoke all on daily_actives, weekly_journey_mix, weekly_retention from anon, authenticated;

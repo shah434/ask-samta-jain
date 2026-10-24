@@ -58,42 +58,6 @@ export const FAST_MENU = `What fast are you observing?
 
 You can also type the name of your fast, or just ask something else 🙏🏾`;
 
-// Interactive forms of the two menus. Row/button ids are the exact digits the
-// typed flow accepts (fast_pick: 1-8, upvas_pick: 1-2), so a tap and a typed
-// number are identical downstream. Wording stays VERBATIM from the text menus
-// above — titles + descriptions are the same strings, split at the paren.
-// fallbackText restores the classic text menu if the interactive send fails.
-export const FAST_MENU_LIST = {
-  body: `What fast are you observing?
-
-You can also type the name of your fast, or just ask something else 🙏🏾`,
-  buttonLabel: 'Choose your fast',
-  rows: [
-    { id: '1', title: 'Upvas Chovihar', description: 'no food, no water at all' },
-    { id: '2', title: 'Upvas Tivihar',  description: 'no food, boiled water allowed' },
-    { id: '3', title: 'Ekasan',         description: 'one meal before sunset' },
-    { id: '4', title: 'Ayambil',        description: 'bland meal, no dairy/oil' },
-    { id: '5', title: 'Biyasan',        description: 'two meals before sunset' },
-    { id: '6', title: 'Chauvihar',      description: 'nothing after sunset, including water' },
-    { id: '7', title: 'Tivihar',        description: 'nothing after sunset, boiled water ok' },
-    { id: '8', title: 'Navkarsi',       description: 'no food 48 min after sunrise' },
-  ],
-  fallbackText: FAST_MENU,
-};
-
-export const UPVAS_MENU_BUTTONS = {
-  body: `Which type of Upvas?
-
-*Upvas Chovihar* — no food, no water at all
-*Upvas Tivihar* — no food, boiled water allowed
-
-Tap one, or type the name 🙏🏾`,
-  buttons: [
-    { id: '1', title: 'Upvas Chovihar' },
-    { id: '2', title: 'Upvas Tivihar' },
-  ],
-};
-
 // Build the full reply for a known flat fast. null if not a flat-menu fast.
 export function rulesFor(category) {
   const r = FAST_RULES[category];

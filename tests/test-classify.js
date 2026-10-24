@@ -25,8 +25,6 @@ function t(desc, msg, hasImage, expectJourney, opts = {}) {
       if (intent.prompt_blocks.includes(b)) probs.push(`unwanted block ${b}`);
   if (opts.city && intent.params.city_raw !== opts.city)
     probs.push(`city_raw=${intent.params.city_raw} want=${opts.city}`);
-  if (opts.sun_kind && intent.params.sun_kind !== opts.sun_kind)
-    probs.push(`sun_kind=${intent.params.sun_kind} want=${opts.sun_kind}`);
 
   if (probs.length) { fail++; fails.push(`✗ ${desc}\n    "${msg}"\n    ${probs.join('; ')}`); }
   else pass++;
@@ -69,15 +67,6 @@ t('greeting + question is NOT greeting', 'hi can I eat paneer', false, 'food');
 t('sunset in london', 'what time is sunset in London', false, 'sunset', { city: 'London' });
 t('sunrise tomorrow', 'when is sunrise', false, 'sunset'); // sun_kind sunrise, journey sunset
 t('sunset → sun_kind set', 'sunset today', false, 'sunset');
-
-// ── NAVKARSI TIME ASKS — clock time, not the rules ──────────────────────────
-t('what time is navkarsi', 'what time is my navkarsi today', false, 'sunset', { sun_kind: 'navkarsi' });
-t('when does navkarsi end', 'when does navkarsi end', false, 'sunset', { sun_kind: 'navkarsi' });
-t('navkarsi time in a city', 'what time is navkarsi in Chicago', false, 'sunset', { sun_kind: 'navkarsi', city: 'Chicago' });
-// porsi/sadh-porsi/chauvihar time asks are NOT routed to sunset — only navkarsi is
-t('porsi time ask stays pachkhan', 'when does porsi end', false, 'pachkhan', { fast_term: 'porsi' });
-// bare fast-rule question still goes to pachkhan (rules), not sunset (time)
-t('bare navkarsi rules question unaffected', 'what is navkarsi', false, 'pachkhan', { fast_term: 'navkarsi' });
 
 // ── RESTAURANT ──────────────────────────────────────────────────────────────
 t('restaurants in NYC', 'find jain restaurants in New York', false, 'restaurant', { city: 'New York' });

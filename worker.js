@@ -5,20 +5,23 @@
 // ============================================
 import { classify } from './src/classify.js';
 import { readPending, serializePending } from './src/pending.js';
-import { rulesFor, rulesForNumber, FAST_MENU_LIST, UPVAS_MENU_BUTTONS } from './src/fasting-rules.js';
+import { rulesFor, rulesForNumber, FAST_MENU, UPVAS_MENU } from './src/fasting-rules.js';
 import { handleRebuildSunset, rebuildSunsetClaims } from './src/rebuild-sunset.js';
 import { handleRebuildRestaurant, rebuildRestaurantClaims } from './src/rebuild-restaurant.js';
 import { handleCityUpdate, cityUpdateClaims } from './src/rebuild-city-update.js';
 import { handleProfileUpdate, profileUpdateClaims } from './src/rebuild-profile-update.js';
 import { handleRebuildTithi, tithiClaims } from './src/rebuild-tithi.js';
-import { getUser, createUser, updateUser, deleteUser, fetchPendingAction, fetchProfile } from './src/database.js';
+import { getUser, createUser, updateUser, deleteUser, fetchPendingAction, fetchProfile, PROFILE_SELECT_FIELDS } from './src/database.js';
+import { handlePrefsPage, handlePrefsApi } from './src/prefs-route.js';
+import { purgeExpiredSessions } from './src/prefs-session.js';
+import { prefsRoutesEnabled, prefsEnabledFor, usesRestrictions, effectiveRestrictions } from './src/restrictions.js';
 import { routeFallback } from './src/route-fallback.js';
-import { sendMessage, sendButtons, sendList, sendReaction, sendImage, getImageAsBase64 } from './src/whatsapp.js';
+import { sendMessage, sendReaction, sendImage, getImageAsBase64 } from './src/whatsapp.js';
 import { handleRebuildFood } from './src/rebuild-food.js';
 import { commitReminder, clearReminders, activeReminders, cancelSummary, confirmText, dispatchDueReminders, listRemindersText } from './src/reminders.js';
-import { DEFAULT_DIET, getWelcomeMessage, getCapabilitiesMenu, getStrictnessDetails } from './src/onboarding.js';
+import { DEFAULT_DIET, getWelcomeMessage, getStrictnessDetails, getStrictnessQuestion } from './src/onboarding.js';
 import { getCalendarCached, getTodayAndUpcomingEvents } from './src/calendar.js';
-import { hashPhone, extractInteractiveText } from './src/utils.js';
+import { hashPhone, detectIndicScript } from './src/utils.js';
 import { logEvent } from './src/events.js';
 // ────────────────────────────────────────────────────────────────────────────
 // Constants
@@ -28,10 +31,8 @@ const VIN_FAMILY_URL = 'https://raw.githubusercontent.com/shah434/whatsapp-relig
 const VIN_GOODBYE_URL = 'https://raw.githubusercontent.com/shah434/whatsapp-religious-friend/ad4ff7ebb697e22a7ba7abac1e0c94e4c7af3987/vin%20goodbye.png';
 const VIN_STAY_URL = 'https://raw.githubusercontent.com/shah434/whatsapp-religious-friend/403944f9447d7975e07322f8cdaca25030dc50b0/vin%20stay.png';
 
-// NOTE: 'interactive' and 'button' are NOT dropped — they're normalized to
-// text below (a button tap becomes the exact token the typed flow accepts).
 const SILENT_DROP_TYPES = new Set([
-  'reaction', 'system', 'unsupported', 'unknown'
+  'reaction', 'system', 'interactive', 'button', 'unsupported', 'unknown'
 ]);
 
 const CITY_JOURNEY_NAMES = new Set(['sunset', 'restaurant', 'city_update', 'tithi']);
@@ -44,18 +45,9 @@ function isBareGreeting(text) {
   if (/^(hi|hello|hey|hola|namaste|jai jinendra)\b\s*[!.?]?$/i.test(t)) return true;
   // Greeting + bot name ("Hi Samta!", "Hello Samta")
   if (/^(hi|hello|hey|hola|namaste)\s+samta\b[!.?]*$/i.test(t)) return true;
-  // Capability questions ("what can you help with?", "what ELSE can you do?",
-  // "what more can you help with?", "Hi Samta, what can you do?")
-  if (/\bwhat (?:else |more )?can you (?:help|do)\b|\bwhat (?:else )?do you do\b|\bhow (?:else )?can you help\b|\bwhat are you( able to)? (?:do|help)\b/i.test(t)) return true;
+  // Capability questions ("what can you help with?", "Hi Samta, what can you do?")
+  if (/\b(what can you (help|do)|what do you do|how can you help|what are you( able to)? (do|help))\b/i.test(t)) return true;
   return false;
-}
-
-// A bare help / menu ask → show the capabilities picker. Anchored (^…$) so a
-// real question that merely CONTAINS "help" ("can you help me check onion?")
-// is NOT swallowed — it falls through and gets answered normally.
-function isHelpRequest(text) {
-  const t = (text || '').trim().toLowerCase().replace(/[!.?]+$/, '').trim();
-  return /^(help|help me|pls help|please help|i need help|need help|can you help( me)?|menu|options|show( me)?( the)? (menu|options))$/.test(t);
 }
 
 function defaultTimezoneFromPhone(phone) {
@@ -87,6 +79,18 @@ export default {
       return;
     }
 
+    // Every 15 min — first purge old preferences-form links (rows 7 days past
+    // expiry). Before the reminder lock below, which returns early when held, and
+    // in its own try/catch so it can never block reminders. Skipped while the
+    // switch is "false" (the table may not exist yet).
+    if (prefsRoutesEnabled(env)) {
+      try {
+        await purgeExpiredSessions(env);
+      } catch (err) {
+        console.log('[prefs-session] purge cron error:', err.message);
+      }
+    }
+
     // Every 15 min — dispatch due reminders. A short-lived KV lock ensures two
     // overlapping cron runs never double-process the same queue (the only true
     // concurrency hazard for the sent-flag read-modify-write).
@@ -106,6 +110,16 @@ export default {
   },
 
   async fetch(req, env, ctx) {
+
+    // The preferences form (docs/SPEC_INGREDIENT_RESTRICTIONS_*). These MUST be
+    // first: everything below answers any GET that is not WhatsApp's verification
+    // with 403, and any POST without a valid WhatsApp signature with 401. Both
+    // handlers answer 404 while PREFS_ENABLED is "false".
+    {
+      const { pathname } = new URL(req.url);
+      if (pathname === '/prefs' && req.method === 'GET') return handlePrefsPage(req, env, ctx);
+      if (pathname === '/api/prefs' && req.method === 'POST') return handlePrefsApi(req, env, ctx);
+    }
 
     if (req.method === 'GET') {
       const url = new URL(req.url);
@@ -152,26 +166,13 @@ export default {
       
       const phone = message.from;
       const messageId = message.id;
+      const messageType = message.type;
       const u = await hashPhone(phone);
+      // The preferences switch for THIS user: PREFS_ENABLED "false" / "testers"
+      // (only the hashes listed in PREFS_TESTERS) / "true". Computed once here and
+      // passed down; anything that is not exactly true keeps today's level path.
+      const prefsOn = prefsEnabledFor(env, u);
 
-      // -- Interactive replies: normalize taps to text BEFORE any type checks.
-      // The payload id is the exact token the typed flow accepts ("1".."3",
-      // "yes", "YES"), so everything downstream — classify, pendings, guards —
-      // works unchanged. rawMessageType keeps the original for analytics
-      // (measures tap-vs-type adoption).
-      const rawMessageType = message.type;
-      let messageType = message.type;
-      let interactiveText = null;
-      if (messageType === 'interactive' || messageType === 'button') {
-        interactiveText = extractInteractiveText(message);
-        if (interactiveText) {
-          messageType = 'text';
-        } else {
-          // Interactive webhook with no usable payload — treat as noise.
-          console.log(`[interactive] no_payload mid=${u} type=${rawMessageType}`);
-          return new Response('OK', { status: 200 });
-        }
-      }
 
       if (SILENT_DROP_TYPES.has(messageType)) {
         return new Response('OK', { status: 200 });
@@ -201,9 +202,13 @@ export default {
       let isNewUser = false;
       const track = (journey) => logEvent(env, ctx, phone, {
         journey,
-        message_type: rawMessageType,
+        message_type: messageType,
         community: user?.community ?? null,
-        strictness_set: user ? !!user.strictness : null,
+        // The column name is historical (migrations/003_events.sql); for a user on
+        // the restrictions path it means "has a list", i.e. has answered.
+        strictness_set: user
+          ? (usesRestrictions(user, prefsOn) ? effectiveRestrictions(user).answered : !!user.strictness)
+          : null,
         is_new_user: isNewUser,
       });
 
@@ -263,7 +268,7 @@ export default {
         }
       }
       
-      let text = interactiveText ?? (message.text?.body || message.image?.caption || '');
+      let text = message.text?.body || message.image?.caption || '';
       const t0 = Date.now();
 
       if (messageType === 'image') {
@@ -336,11 +341,11 @@ export default {
       // KV eventual consistency means profile changes (strictness, city, etc.)
       // can take up to 60s to propagate across edge PoPs — this guarantees freshness.
       if (freshProfile && freshProfile.exists && user) {
-        const { strictness, community, city, language } = freshProfile;
-        if (strictness  !== undefined) user.strictness  = strictness;
-        if (community   !== undefined) user.community   = community;
-        if (city        !== undefined) user.city        = city;
-        if (language    !== undefined) user.language    = language;
+        // One shared field list (database.js). fetchProfile only includes the
+        // restrictions columns while the preferences switch is on.
+        for (const f of PROFILE_SELECT_FIELDS) {
+          if (freshProfile[f] !== undefined) user[f] = freshProfile[f];
+        }
       }
 
       console.log(`[perf] phase1_parallel=${Date.now() - t0}ms type=${messageType}`);
@@ -370,11 +375,10 @@ export default {
           community: DEFAULT_DIET,
           timezone: defaultTimezoneFromPhone(phone)
         }, env);
-        const menu = getCapabilitiesMenu();
-        await sendList(phone, menu.body, menu.buttonLabel, menu.rows, env, getWelcomeMessage());
+        await sendMessage(phone, getWelcomeMessage(), env);
 
         const isJustGreeting = messageType === 'text' && (
-          isBareGreeting(text) || isHelpRequest(text)
+          isBareGreeting(text) || text.trim().toLowerCase() === 'help'
         );
         if (isJustGreeting) {
           track('greeting');
@@ -387,6 +391,18 @@ export default {
           return new Response('OK', { status: 200 });
         }
         // Fall through — answer the question too
+      }
+
+      // -- Language (restrictions path only) -----------------------------------
+      // Gujarati or Devanagari script in the message sets the user's language, so
+      // the form and the fixed WhatsApp texts follow it. Written only when it
+      // changes. Latin text never changes it (romanized Hindi looks like English).
+      if (prefsOn && text && (messageType === 'text' || messageType === 'image')) {
+        const detected = detectIndicScript(text);
+        if (detected && detected !== user.language) {
+          user.language = detected;
+          ctx.waitUntil(updateUser(phone, { language: detected }, env));
+        }
       }
 
       // -- Pending delete confirmation ---------------------------------------
@@ -423,27 +439,19 @@ export default {
         const rec = serializePending({ need: 'delete_confirm', intent: { journey: 'food', params: {} } });
         console.log(`[delete] setting delete_confirm rec=${rec?.slice(0,60)}`);
         await updateUser(phone, { pending_action: rec }, env);
-        // Buttons with the meme as the image header. IDs are the exact tokens
-        // the confirm handler already checks: 'YES' deletes, anything else
-        // (including 'cancel') cancels. Typed replies keep working.
-        await sendButtons(
+        await sendImage(
           phone,
-          'Are you sure you want to leave the family? This permanently removes your account and all saved data.',
-          [
-            { id: 'YES', title: 'Yes, delete me' },
-            { id: 'cancel', title: 'Cancel' },
-          ],
-          env,
-          VIN_FAMILY_URL
+          VIN_FAMILY_URL,
+          'Are you sure you want to leave the family? Reply YES to confirm, or anything else to cancel.',
+          env
         );
         return new Response('OK', { status: 200 });
       }
 
-      // -- help / menu request → capabilities picker -------------------------
-      if (messageType === 'text' && isHelpRequest(text)) {
+      // -- "help" keyword ----------------------------------------------------
+      if (messageType === 'text' && text.trim().toLowerCase() === 'help') {
         track('help');
-        const menu = getCapabilitiesMenu();
-        await sendList(phone, menu.body, menu.buttonLabel, menu.rows, env, getWelcomeMessage());
+        await sendMessage(phone, getWelcomeMessage(), env);
         return new Response('OK', { status: 200 });
       }
 
@@ -473,25 +481,24 @@ export default {
         track('reminder_list');
         const active = await activeReminders(phone, env);
         await sendMessage(phone, listRemindersText(active), env);
-        // One-tap cancel when there's something to cancel. id 'cancel' is the
-        // exact token the cancel handler above accepts, so tap === typed.
-        if (active.length) {
-          await sendButtons(phone, 'Tap to remove your reminders:', [
-            { id: 'cancel', title: 'Cancel reminders' },
-          ], env);
-        }
         return new Response('OK', { status: 200 });
       }
 
       // -- "details" keyword — strictness level explainer --------------------
-      // Fires when strictness question is pending (show the breakdown; the
-      // pending stays 'strictness' untouched so the buttons already on screen
-      // are still tappable — no need to re-send the menu), OR when the user
-      // says "details" with no other pending context (treat as "what does my
-      // strictness level mean?").
-      if (messageType === 'text' && text.trim().toLowerCase() === 'details') {
+      // Fires when strictness question is pending (show details + re-ask),
+      // OR when the user says "details" with no other pending context
+      // (treat as "what does my strictness level mean?").
+      // (Level path only: a user on the restrictions path has no levels to explain.)
+      if (messageType === 'text' && text.trim().toLowerCase() === 'details' && !usesRestrictions(user, prefsOn)) {
         const detailsPending = readPending(user.pending_action);
-        if (detailsPending?.need === 'strictness' || !detailsPending) {
+        if (detailsPending?.need === 'strictness') {
+          track('details');
+          await sendMessage(phone, getStrictnessDetails(user.community) + '\n\n' + getStrictnessQuestion(user.community), env);
+          const rec = serializePending({ need: 'strictness', intent: { journey: 'food', params: {} } });
+          if (rec) await updateUser(phone, { pending_action: rec }, env);
+          return new Response('OK', { status: 200 });
+        }
+        if (!detailsPending) {
           track('details');
           await sendMessage(phone, getStrictnessDetails(user.community), env);
           return new Response('OK', { status: 200 });
@@ -501,8 +508,7 @@ export default {
       // -- Bare greeting → show welcome --------------------------------------
       if (messageType === 'text' && isBareGreeting(text)) {
         track('greeting');
-        const menu = getCapabilitiesMenu();
-        await sendList(phone, menu.body, menu.buttonLabel, menu.rows, env, getWelcomeMessage());
+        await sendMessage(phone, getWelcomeMessage(), env);
         return new Response('OK', { status: 200 });
       }
 
@@ -565,32 +571,17 @@ export default {
 
         // -- Profile update: "make me strict", "I'm BAPS", 1/2/3 reply ------
         if (profileUpdateClaims(user, rbIntent, text)) {
-          const handled = await handleProfileUpdate(phone, text, user, rbIntent, env);
+          const handled = await handleProfileUpdate(phone, text, user, rbIntent, env, { prefsOn, ctx });
           if (handled) return new Response('OK', { status: 200 });
         }
 
         // -- Account deletion: "delete my account", "remove me", "opt out" etc.
         // Classify sets journey='account' for these phrases. Handle here so
         // they never reach handleRebuildFood (which would append strictness ask).
-        // BUG FIX: this used to arm the same delete_confirm pending but ask the
-        // user to reply "delete me" — while the confirm check above (line ~404)
-        // only ever accepts "YES". A user following those exact instructions
-        // got silently "Deletion cancelled" instead of deleted. Reuse the SAME
-        // button-based flow as the bare "delete me" keyword below so there is
-        // only one confirm mechanism (YES/Cancel buttons) for both entry points.
         if (rbIntent.journey === 'account') {
           const rec = serializePending({ need: 'delete_confirm', intent: { journey: 'food', params: {} } });
           await updateUser(phone, { pending_action: rec }, env);
-          await sendButtons(
-            phone,
-            'Are you sure you want to leave the family? This permanently removes your account and all saved data.',
-            [
-              { id: 'YES', title: 'Yes, delete me' },
-              { id: 'cancel', title: 'Cancel' },
-            ],
-            env,
-            VIN_FAMILY_URL
-          );
+          await sendMessage(phone, `I need you to confirm. Reply with exactly:\n\n*delete me*\n\n(all lowercase, just those two words)\n\nThis will permanently remove your account and all saved data. 🙏🏾`, env);
           return new Response('OK', { status: 200 });
         }
 
@@ -722,7 +713,7 @@ export default {
               // Bare upvas from inside the fast menu → ask sub-type
               const rec = serializePending({ need: 'upvas_pick', intent: rbIntent });
               await updateUser(phone, { pending_action: rec }, env);
-              await sendButtons(phone, UPVAS_MENU_BUTTONS.body, UPVAS_MENU_BUTTONS.buttons, env);
+              await sendMessage(phone, UPVAS_MENU, env);
               return new Response('OK', { status: 200 });
             } else {
               const rules = rulesFor(ft);
@@ -745,14 +736,14 @@ export default {
             if (ft === 'pachkhan_general') {
               const rec = serializePending({ need: 'fast_pick', intent: rbIntent });
               await updateUser(phone, { pending_action: rec }, env);
-              await sendList(phone, FAST_MENU_LIST.body, FAST_MENU_LIST.buttonLabel, FAST_MENU_LIST.rows, env, FAST_MENU_LIST.fallbackText);
+              await sendMessage(phone, FAST_MENU, env);
               return new Response('OK', { status: 200 });
             }
             // Bare "upvas" with no specific food → ask sub-type
             if (ft === 'upvas') {
               const rec = serializePending({ need: 'upvas_pick', intent: rbIntent });
               await updateUser(phone, { pending_action: rec }, env);
-              await sendButtons(phone, UPVAS_MENU_BUTTONS.body, UPVAS_MENU_BUTTONS.buttons, env);
+              await sendMessage(phone, UPVAS_MENU, env);
               return new Response('OK', { status: 200 });
             }
             const rules = rulesFor(ft);
@@ -815,7 +806,7 @@ export default {
 
       // -- Food / image catch-all --------------------------------------------
       await handleRebuildFood(phone, text, user, rbIntent, env, {
-        messageType, imagePromise, calendarEvents, t0, ctx,
+        messageType, imagePromise, calendarEvents, t0, ctx, prefsOn,
       });
       return new Response('OK', { status: 200 });
 

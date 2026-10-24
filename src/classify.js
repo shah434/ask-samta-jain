@@ -73,10 +73,19 @@ const RE_CITY_STATEMENT = /^(?:my (?:city|location|place) is|i live in|i'?m (?:f
 // Level word alternation is sourced from strictness.js so the 5 levels +
 // synonyms ("very strict", "flex", "relaxed", "monk") all route correctly.
 const RE_STRICTNESS_UPDATE = new RegExp(
-  `\\b(?:make (?:me|it)|set (?:me|it|my (?:strict\\w*|level|setting\\w*|preference\\w*|diet\\w*)) to|i'?m|i am|changed? (?:my (?:strict\\w*|level|setting\\w*|diet\\w*) |it )?to|switch (?:me )?to|update (?:my (?:strict\\w*|level|setting\\w*|diet\\w*) )?to)\\s+(${LEVEL_WORD_PATTERN})\\b`,
+  `\\b(?:make (?:me|it)|set (?:me|it|my (?:strict\\w*|level|setting\\w*|preference\\w*)) to|i'?m|i am|changed? (?:my (?:strict\\w*|level|setting\\w*) |it )?to|switch (?:me )?to|update (?:my (?:strict\\w*|level|setting\\w*) )?to)\\s+(${LEVEL_WORD_PATTERN})\\b`,
   'i',
 );
 const RE_BARE_LEVEL = new RegExp(`^(${LEVEL_WORD_PATTERN})[.!?]*$`, 'i');
+// "my profile", "what do I avoid" — show the user's personal list. Anchored at
+// both ends so a food question ("what should I avoid on ekadashi?") never matches.
+const PROFILE_NOUNS = '(?:profile|preferences?|restrictions?|settings|list|dietary list)';
+const RE_PROFILE_VIEW = new RegExp(
+  `^(?:(?:show|see|view|check)\\s+(?:me\\s+)?my\\s+${PROFILE_NOUNS}|my\\s+${PROFILE_NOUNS}|(?:profile|preferences?)|what(?:'s|\\s+is|\\s+are)\\s+my\\s+${PROFILE_NOUNS}|what\\s+(?:do|am)\\s+i\\s+avoid(?:ing)?|what\\s+(?:do|are)\\s+you\\s+(?:flag|flagging)(?:\\s+for\\s+me)?)[?.!\\s]*$`,
+  'i',
+);
+// "change my preferences / list / restrictions / strictness" (no level word).
+const RE_CHANGE_PREFS = /^(?:please\s+)?(?:change|update|edit|reset|redo|fix)\s+(?:my\s+)?(?:preferences?|restrictions?|list|settings|strictness|dietary list)[?.!\s]*$/i;
 // Anchored at both ends so "I'm Jain, can I eat X?" doesn't fire.
 const RE_COMMUNITY_UPDATE = /^(?:i'?m|i am|make me|set (?:my community )?to|switch (?:my community|me) to|change (?:my community|me) to|i follow)\s+(?:a\s+)?(baps|jain)[?.!]*$/i;
 
@@ -242,19 +251,6 @@ export function classify(message, hasImage = false) {
         return intent;
       }
     }
-    // Level-less location-change request with NO city named ("change my city",
-    // "update my location", "set my city"). Route to city_update with empty
-    // params so the shared core arms the city pending and ASKS for the city —
-    // the bare-city reply then resumes and saves. Without this these fall to
-    // Claude, which chats about updating the city but never runs the save, so
-    // the city silently never changes. Mirrors the "change my diet" → ask_level
-    // path in 5c. "change my city to X" is caught above (city named inline).
-    const RE_CITY_MENU = /\b(?:change|update|set|reset|switch|edit|fix)\s+(?:my\s+)?(?:city|location|town|place)\b/i;
-    if (RE_CITY_MENU.test(lower)) {
-      intent.journey = 'city_update';
-      intent.prompt_blocks = [];
-      return intent;
-    }
   }
 
   // 5c. PROFILE UPDATE — explicit strictness or community declaration.
@@ -272,6 +268,21 @@ export function classify(message, hasImage = false) {
       intent.prompt_blocks = [];
       return intent;
     }
+    // Show or change the personal list. Both route to profile_update with a
+    // param; the handler decides (it knows the user's community, classify does
+    // not) and falls through unchanged for anyone not on the restrictions path.
+    if (RE_PROFILE_VIEW.test(text)) {
+      intent.journey = 'profile_update';
+      intent.params.show_profile = true;
+      intent.prompt_blocks = [];
+      return intent;
+    }
+    if (RE_CHANGE_PREFS.test(text)) {
+      intent.journey = 'profile_update';
+      intent.params.change_prefs = true;
+      intent.prompt_blocks = [];
+      return intent;
+    }
     const communityStmt = text.match(RE_COMMUNITY_UPDATE);
     if (communityStmt?.[1]) {
       intent.journey = 'profile_update';
@@ -279,38 +290,6 @@ export function classify(message, hasImage = false) {
       intent.prompt_blocks = [];
       return intent;
     }
-    // Level-less change request ("change my strictness", "update my level",
-    // "change my diet" — the last is what the strictness-confirmation and
-    // nudge messages tell users to type, so it must resolve here bare, not
-    // just as "diet level"/"dietary restriction").
-    // No level word present (that case matched RE_STRICTNESS_UPDATE above) →
-    // ask_level makes the handler show the strictness picker buttons instead
-    // of leaving it to Claude's scripted "just send Strict/Moderate/Flexible".
-    const RE_STRICTNESS_MENU = /\b(?:change|update|set|reset|switch|edit)\s+(?:my\s+)?(?:strictness|diet(?:ary)?(?:\s+(?:level|restriction)s?)?|level)\b/i;
-    if (RE_STRICTNESS_MENU.test(lower)) {
-      intent.journey = 'profile_update';
-      intent.params.ask_level = true;
-      intent.prompt_blocks = [];
-      return intent;
-    }
-  }
-
-  // 5d. NAVKARSI TIME — asking for the CLOCK TIME Navkarsi ends
-  //     ("what time is my Navkarsi today?", "when does navkarsi end?"),
-  //     as opposed to the general rules (that's step 9's pachkhan journey).
-  //     Routes into the sunset journey (same city-resolution core) with
-  //     sun_kind='navkarsi' so rebuild-sunset.js can answer it
-  //     deterministically from sunrise — no Claude call needed.
-  const RE_NAVKARSI_TIME_ASK = /\bnavkarsi\b/i;
-  const RE_TIME_ASK = /\b(time|when|ends?|cutoff|until)\b/i;
-  if (RE_NAVKARSI_TIME_ASK.test(lower) && RE_TIME_ASK.test(lower)) {
-    intent.journey = 'sunset';
-    intent.params.sun_kind = 'navkarsi';
-    if (/\btomorrow\b/i.test(lower)) intent.params.sun_date = 'tomorrow';
-    const city = extractCityRaw(text);
-    if (city) intent.params.city_raw = city;
-    intent.prompt_blocks = ['calendar'];
-    return intent;
   }
 
   // 6. SUNSET / SUNRISE — strong, unambiguous signal.

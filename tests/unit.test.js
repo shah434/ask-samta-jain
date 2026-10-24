@@ -8,37 +8,9 @@
 // ============================================
 
 import { describe, it, expect } from 'vitest';
-import { stripTags, stripLevelMenu, stripLeadingFalseVerdict, stripLoneSurrogates, buildHistoryUpdate } from '../src/utils.js';
+import { stripTags, stripLevelMenu, stripLeadingFalseVerdict } from '../src/utils.js';
 import { classify } from '../src/classify.js';
 import { detectFastTerm } from '../src/fasting-match.js';
-
-describe('stripLoneSurrogates — no unpaired surrogates reach the Claude body', () => {
-  it('keeps well-formed emoji intact', () => {
-    const s = 'Today is Pancham 🙏🏾 — check 📸';
-    expect(stripLoneSurrogates(s)).toBe(s);
-    expect(stripLoneSurrogates(s).isWellFormed?.() ?? true).toBe(true);
-  });
-
-  it('removes a lone high surrogate left by a slice through an emoji', () => {
-    const cut = ('x'.repeat(499) + '🙏🏾').slice(0, 500); // ends in a lone high surrogate
-    expect(cut.isWellFormed?.() ?? false).toBe(false);
-    const fixed = stripLoneSurrogates(cut);
-    expect(fixed.isWellFormed?.() ?? true).toBe(true);
-    expect(fixed).toBe('x'.repeat(499));
-  });
-
-  it('handles empty / null', () => {
-    expect(stripLoneSurrogates('')).toBe('');
-    expect(stripLoneSurrogates(null)).toBe('');
-  });
-
-  it('buildHistoryUpdate never stores a lone surrogate even when cutting an emoji at 500', () => {
-    const answer = 'a'.repeat(499) + '🙏🏾 more text after the cut';
-    const upd = buildHistoryUpdate({}, 'q', answer);
-    expect(upd.history_1_a.isWellFormed?.() ?? true).toBe(true);
-    expect(JSON.stringify(upd).includes('\\ud')).toBe(false); // no escaped lone surrogate
-  });
-});
 
 // ============================================
 // profile_update journey (classify)
@@ -104,23 +76,6 @@ describe('profile_update journey', () => {
   it('"I\'m Jain, can I eat paneer?" stays food (not profile_update)', () => {
     const r = classify("I'm Jain, can I eat paneer?");
     expect(r.journey).not.toBe('profile_update');
-  });
-
-  // Level-less location-change requests must reach city_update (which arms the
-  // city pending + asks), not fall to Claude — otherwise the city never saves.
-  it.each(['change my location', 'change my city', 'update my location', 'set my city'])(
-    '"%s" → city_update with no city_raw (asks for the city)',
-    (t) => {
-      const r = classify(t);
-      expect(r.journey).toBe('city_update');
-      expect(r.params.city_raw).toBeUndefined();
-    }
-  );
-
-  it('"change my city to Hilliard" still extracts the city inline', () => {
-    const r = classify('change my city to Hilliard');
-    expect(r.journey).toBe('city_update');
-    expect(r.params.city_raw).toBe('Hilliard');
   });
 });
 

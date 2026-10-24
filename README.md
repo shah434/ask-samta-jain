@@ -2,7 +2,7 @@
 
 A WhatsApp bot that helps the Jain community navigate daily religious
 practice — food safety, fasting, tithi, sunset times, and more.
-Deployed on Cloudflare Workers at `asksamta.greenbitenyc.workers.dev`.
+Deployed on Cloudflare Workers at `asksamta-jain.greenbitenyc.workers.dev` (the only environment: it is production).
 
 ---
 

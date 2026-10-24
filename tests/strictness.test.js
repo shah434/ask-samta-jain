@@ -4,8 +4,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   LEVELS, ORDINAL, THRESHOLD, LEVEL_BY_NUMBER,
-  parseStrictnessInput, labelFor, renderJainRules,
-  shouldAskStrictness, gatedViolationInLine,
+  parseStrictnessInput, labelFor, isValidLevel, renderJainRules,
+  shouldAskStrictness, STRICTNESS_ASK_MAX,
 } from '../src/strictness.js';
 
 describe('strictness — level table', () => {
@@ -75,6 +75,15 @@ describe('strictness — helpers', () => {
     expect(labelFor(undefined)).toBe('not set');
     expect(labelFor('bogus')).toBe('not set');
   });
+
+  it('isValidLevel guards the key space', () => {
+    expect(isValidLevel('strict')).toBe(true);
+    expect(isValidLevel('moderate')).toBe(true);
+    expect(isValidLevel('flex')).toBe(true);
+    expect(isValidLevel('flexible')).toBe(false); // synonym, not a stored key
+    expect(isValidLevel('very_strict')).toBe(false); // old level, removed
+    expect(isValidLevel('relaxed')).toBe(false);   // old level, removed
+  });
 });
 
 describe('strictness — thresholds encode the matrix', () => {
@@ -138,68 +147,12 @@ describe('strictness — thresholds encode the matrix', () => {
   });
 });
 
-describe('strictness — gatedViolationInLine (Flexible-only derivative backstop)', () => {
-  const MOD = ORDINAL.moderate;   // 2
-  const STRICT = ORDINAL.strict;  // 1
-  const FLEX = ORDINAL.flex;      // 3
-
-  it('flags potato starch (= potato) on a ✓ line for Moderate and Strict', () => {
-    const line = '✓ Potato starch (added to prevent caking) — permitted at Moderate';
-    expect(gatedViolationInLine(line, MOD)).toBe('potato');
-    expect(gatedViolationInLine(line, STRICT)).toBe('potato');
-  });
-
-  it('does NOT flag potato for a Flexible user (potato is allowed there)', () => {
-    const line = '✓ Potato starch — permitted';
-    expect(gatedViolationInLine(line, FLEX)).toBeNull();
-  });
-
-  it('flags onion/garlic/mushroom/honey derivatives for a Moderate user', () => {
-    expect(gatedViolationInLine('✓ Onion powder — flavor', MOD)).toBe('onion');
-    expect(gatedViolationInLine('✓ Garlic extract — seasoning', MOD)).toBe('garlic');
-    expect(gatedViolationInLine('✓ Mushroom powder — umami', MOD)).toBe('mushroom');
-    expect(gatedViolationInLine('✓ Honey — sweetener', MOD)).toBe('honey');
-  });
-
-  it('does NOT flag looser-category lookalikes (sweet potato, spring/green onion)', () => {
-    // sweet potato & spring-onion whites are other_root_veg (threshold 2) — fine at Moderate
-    expect(gatedViolationInLine('✓ Sweet potato flour — root veg, ok at Moderate', MOD)).toBeNull();
-    expect(gatedViolationInLine('✓ Spring onion whites — root veg', MOD)).toBeNull();
-    expect(gatedViolationInLine('✓ Green onion — root veg', MOD)).toBeNull();
-  });
-
-  it('does NOT flag honeydew (not honey)', () => {
-    expect(gatedViolationInLine('✓ Honeydew melon — fruit, safe', MOD)).toBeNull();
-  });
-
-  it('only fires on ✓ lines — a ⚠️ or ✗ line already flags it correctly', () => {
-    expect(gatedViolationInLine('⚠️ Potato starch — potato, not permitted at Moderate', MOD)).toBeNull();
-    expect(gatedViolationInLine('✗ Potato starch — not permitted', MOD)).toBeNull();
-  });
-
-  it('ignores safe, non-gated ingredients', () => {
-    expect(gatedViolationInLine('✓ Cheddar cheese (cultured milk, salt) — dairy, safe', MOD)).toBeNull();
-    expect(gatedViolationInLine('✓ Salt — safe at all levels', STRICT)).toBeNull();
-  });
-
-  it('does NOT flag negated/excluded mentions (fails safe — no wrong rejection)', () => {
-    expect(gatedViolationInLine('✓ Natural flavors (onion-free) — safe', MOD)).toBeNull();
-    expect(gatedViolationInLine('✓ Modified starch (not potato) — safe at all levels', MOD)).toBeNull();
-    expect(gatedViolationInLine('✓ Seasoning blend (no garlic) — safe', MOD)).toBeNull();
-    expect(gatedViolationInLine('✓ Corn starch (potato-free facility) — safe', MOD)).toBeNull();
-    expect(gatedViolationInLine('✓ Contains no onion, garlic, or potato — safe', MOD)).toBeNull();
-  });
-
-  it('still flags real violations that have no negation cue', () => {
-    expect(gatedViolationInLine('✓ Garlic powder — flavor', MOD)).toBe('garlic');
-    expect(gatedViolationInLine('✓ Potato starch (added to prevent caking) — permitted at Moderate', MOD)).toBe('potato');
-  });
-});
-
 describe('strictness — shouldAskStrictness', () => {
   const base = {
     strictnessSet: false,
     multiLevelVerdict: true,
+    askCount: 0,
+    alreadyAsked: false,
     isFasting: false,
     isGreeting: false,
   };
@@ -216,8 +169,14 @@ describe('strictness — shouldAskStrictness', () => {
     expect(shouldAskStrictness({ ...base, multiLevelVerdict: false })).toBe(false);
   });
 
-  it('keeps asking with no lifetime cap', () => {
-    expect(shouldAskStrictness(base)).toBe(true);
+  it('stops asking at the lifetime cap', () => {
+    expect(shouldAskStrictness({ ...base, askCount: STRICTNESS_ASK_MAX - 1 })).toBe(true);
+    expect(shouldAskStrictness({ ...base, askCount: STRICTNESS_ASK_MAX })).toBe(false);
+    expect(shouldAskStrictness({ ...base, askCount: STRICTNESS_ASK_MAX + 5 })).toBe(false);
+  });
+
+  it('does not double-ask while a strictness question is still open', () => {
+    expect(shouldAskStrictness({ ...base, alreadyAsked: true })).toBe(false);
   });
 
   it('does not pivot to a strictness ask during a fast', () => {
@@ -226,6 +185,10 @@ describe('strictness — shouldAskStrictness', () => {
 
   it('does not ask on a greeting', () => {
     expect(shouldAskStrictness({ ...base, isGreeting: true })).toBe(false);
+  });
+
+  it('the cap is 3', () => {
+    expect(STRICTNESS_ASK_MAX).toBe(3);
   });
 });
 

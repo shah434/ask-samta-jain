@@ -3,14 +3,13 @@
 // ============================================
 
 import { hashPhone } from './utils.js';
-import { LOCATION_SHARE_INVITE } from './prompts.js';
 
 const WA_BASE = `https://graph.facebook.com/v22.0`;
 
 export async function sendMessage(to, text, env) {
   if (!text || !text.trim()) {
     console.log(`[whatsapp] refused_empty_send to=${await hashPhone(to)}`);
-    return;
+    return false;
   }
   const res = await fetch(
     `${WA_BASE}/${env.PHONE_NUMBER_ID}/messages`,
@@ -32,124 +31,54 @@ export async function sendMessage(to, text, env) {
     const errBody = await res.text();
     console.log(`[whatsapp] sendMessage_error status=${res.status} to=${await hashPhone(to)} body=${errBody.slice(0, 200)}`);
   }
+  // true when WhatsApp accepted the message. Existing callers ignore the value;
+  // the preferences form uses it to decide which receipt the saved page shows.
+  return res.ok;
 }
 
-// Send up to 3 tappable reply buttons. buttons: [{ id, title }] — id must be
-// the exact token the typed flow accepts (a tap becomes that text upstream);
-// title is capped at 20 chars (WhatsApp hard limit). On ANY send failure this
-// falls back to the equivalent numbered-text message, so a stored pending is
-// never left waiting on a question the user can't see.
-export async function sendButtons(to, bodyText, buttons, env, headerImageUrl = null) {
-  const capped = buttons.slice(0, 3);
-  const res = await fetch(
-    `${WA_BASE}/${env.PHONE_NUMBER_ID}/messages`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${env.WHATSAPP_TOKEN}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        messaging_product: 'whatsapp',
-        to,
-        type: 'interactive',
-        interactive: {
-          type: 'button',
-          ...(headerImageUrl ? { header: { type: 'image', image: { link: headerImageUrl } } } : {}),
-          body: { text: bodyText },
-          action: {
-            buttons: capped.map(b => ({
-              type: 'reply',
-              reply: { id: b.id, title: b.title.slice(0, 20) },
-            })),
+// A message with ONE tappable URL button (interactive cta_url). Copied from the
+// sibling app (../ask-samta-ingredients/src/whatsapp.js). WhatsApp caps the
+// button label at 20 characters. Returns true if WhatsApp accepted it; on any
+// failure it calls `fallback()` (the caller sends the link as plain text) and
+// returns false, so the user is never left without a way to open the link.
+export async function sendCtaUrl(to, bodyText, displayText, url, env, fallback) {
+  let res;
+  try {
+    res = await fetch(
+      `${WA_BASE}/${env.PHONE_NUMBER_ID}/messages`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${env.WHATSAPP_TOKEN}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          to,
+          type: 'interactive',
+          interactive: {
+            type: 'cta_url',
+            body: { text: bodyText },
+            action: {
+              name: 'cta_url',
+              parameters: { display_text: displayText.slice(0, 20), url },
+            },
           },
-        },
-      })
-    }
-  );
+        })
+      }
+    );
+  } catch (err) {
+    console.log(`[whatsapp] sendCtaUrl_error to=${await hashPhone(to)} err=${err.message} — falling back`);
+    if (fallback) await fallback();
+    return false;
+  }
   if (!res.ok) {
     const errBody = await res.text();
-    console.log(`[whatsapp] sendButtons_error status=${res.status} to=${await hashPhone(to)} body=${errBody.slice(0, 200)} — falling back to text`);
-    const textVersion = `${bodyText}\n\n${capped.map(b => `${b.id} — ${b.title}`).join('\n')}`;
-    await sendMessage(to, textVersion, env);
+    console.log(`[whatsapp] sendCtaUrl_error status=${res.status} to=${await hashPhone(to)} body=${errBody.slice(0, 200)} — falling back`);
+    if (fallback) await fallback();
+    return false;
   }
-}
-
-// Send a tappable list (max 10 rows). rows: [{ id, title, description? }] —
-// id must be the exact token the typed flow accepts (a tap becomes that text
-// upstream). Title caps at 24 chars, description at 72 (API hard limits).
-// Falls back to fallbackText (the classic numbered menu) on any send failure,
-// so a stored pending is never left waiting on a menu the user can't see.
-export async function sendList(to, bodyText, buttonLabel, rows, env, fallbackText = null) {
-  const capped = rows.slice(0, 10);
-  const res = await fetch(
-    `${WA_BASE}/${env.PHONE_NUMBER_ID}/messages`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${env.WHATSAPP_TOKEN}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        messaging_product: 'whatsapp',
-        to,
-        type: 'interactive',
-        interactive: {
-          type: 'list',
-          body: { text: bodyText },
-          action: {
-            button: buttonLabel.slice(0, 20),
-            sections: [{
-              rows: capped.map(r => ({
-                id: r.id,
-                title: r.title.slice(0, 24),
-                ...(r.description ? { description: r.description.slice(0, 72) } : {}),
-              })),
-            }],
-          },
-        },
-      })
-    }
-  );
-  if (!res.ok) {
-    const errBody = await res.text();
-    console.log(`[whatsapp] sendList_error status=${res.status} to=${await hashPhone(to)} body=${errBody.slice(0, 200)} — falling back to text`);
-    const textVersion = fallbackText
-      || `${bodyText}\n\n${capped.map(r => `${r.id} — ${r.title}${r.description ? ', ' + r.description : ''}`).join('\n')}`;
-    await sendMessage(to, textVersion, env);
-  }
-}
-
-// Native "share location" request — renders a Send Location button that opens
-// WhatsApp's location UI directly. The share arrives as a normal 'location'
-// message (already fully handled by the pin path). On failure, falls back to
-// plain text with the manual share instructions, so the ask never dies.
-export async function sendLocationRequest(to, bodyText, env) {
-  const res = await fetch(
-    `${WA_BASE}/${env.PHONE_NUMBER_ID}/messages`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${env.WHATSAPP_TOKEN}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        messaging_product: 'whatsapp',
-        to,
-        type: 'interactive',
-        interactive: {
-          type: 'location_request_message',
-          body: { text: bodyText },
-          action: { name: 'send_location' },
-        },
-      })
-    }
-  );
-  if (!res.ok) {
-    const errBody = await res.text();
-    console.log(`[whatsapp] sendLocationRequest_error status=${res.status} to=${await hashPhone(to)} body=${errBody.slice(0, 200)} — falling back to text`);
-    await sendMessage(to, bodyText + LOCATION_SHARE_INVITE, env);
-  }
+  return true;
 }
 
 export async function sendReaction(to, messageId, env) {
