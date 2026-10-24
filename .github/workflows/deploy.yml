@@ -1,4 +1,7 @@
 name: Deploy to Cloudflare Workers
+# Deploys the live bot (worker "asksamta-jain", the [env.staging] block of wrangler.toml;
+# there is no separate staging). Tests must pass first. Secrets are NOT set here: they
+# live on the worker already, and overwriting them from CI could blank a live secret.
 on:
   push:
     branches:
@@ -9,26 +12,17 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    name: Deploy
+    name: Test and deploy
     steps:
       - uses: actions/checkout@v4
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install Wrangler
-        run: npm install -g wrangler@4
-      - name: Deploy and set secrets
-        run: |
-          wrangler deploy
-          echo "${{ secrets.ANTHROPIC_KEY }}" | wrangler secret put ANTHROPIC_KEY
-          echo "${{ secrets.WHATSAPP_TOKEN }}" | wrangler secret put WHATSAPP_TOKEN
-          echo "${{ secrets.PHONE_NUMBER_ID }}" | wrangler secret put PHONE_NUMBER_ID
-          echo "${{ secrets.SUPABASE_URL }}" | wrangler secret put SUPABASE_URL
-          echo "${{ secrets.SUPABASE_KEY }}" | wrangler secret put SUPABASE_KEY
-          echo "${{ secrets.GOOGLE_PLACES_KEY }}" | wrangler secret put GOOGLE_PLACES_KEY
-          echo "${{ secrets.VERIFY_TOKEN }}" | wrangler secret put VERIFY_TOKEN
-          echo "${{ secrets.BRAVE_API_KEY }}" | wrangler secret put BRAVE_API_KEY
+      - run: npm ci
+      - run: npm test
+      - name: Deploy
+        run: npx wrangler deploy --env staging
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

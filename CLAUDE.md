@@ -25,7 +25,7 @@ There is no local dev server — the worker runs exclusively on Cloudflare. Logi
   Smoke test: `curl -s -o /dev/null -w "%{http_code}" "https://asksamta-jain.greenbitenyc.workers.dev/prefs?token=x"` must be 200; an unsigned `POST /webhook` must be 401.
 - **Commit and push the branch with the deploy**, so the live code is always in git.
 - **Risky features ship behind a switch, not a staging copy.** `PREFS_ENABLED` is `"false"` (off), `"testers"` (only the phone hashes in `PREFS_TESTERS`) or `"true"` (everyone). Get a hash with `node scripts/phone-hash.mjs <digits with country code, no +>`. Rollback = set it back and redeploy.
-- **GitHub Actions** (`.github/workflows/deploy.yml`) deploys on every push to `main` but targets the non-existent top-level worker `greenbite` — it does not update the live bot. Fix it before merging to `main`; until then deploy from your machine. CI also runs `npm test` on every push (that part works).
+- **GitHub Actions** (`.github/workflows/deploy.yml`) runs `npm test` then `wrangler deploy --env staging` (the live worker) on every push to `main`. It no longer sets secrets (they live on the worker). Needs repo secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. `test.yml` runs the tests on every push.
 
 ### Secrets
 
@@ -44,7 +44,6 @@ Secrets the code reads: `ANTHROPIC_KEY`, `WHATSAPP_TOKEN`, `PHONE_NUMBER_ID`, `V
 ### Known gaps (as of 2026-10-22 — prune when fixed)
 
 - `GOOGLE_PLACES_KEY` is read by `src/location.js` (restaurant search) but is not among the live worker's secrets, so restaurant search is probably failing.
-- `.github/workflows/deploy.yml` targets `greenbite` (see above).
 - The form links use the `workers.dev` address; a custom domain would look more trustworthy inside WhatsApp (`PREFS_ORIGIN`).
 
 ## Branch Workflow
