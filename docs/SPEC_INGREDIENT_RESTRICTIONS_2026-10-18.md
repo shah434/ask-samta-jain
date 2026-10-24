@@ -92,7 +92,7 @@ there is one source of truth for the food categories.
 
 ```js
 // Locked: always enforced, never stored, never shown as a checkbox.
-export const LOCKED = ['meat_fish', 'animal_derived', 'eggs', 'alcohol'];
+export const LOCKED = ['meat_fish', 'animal_derived', 'alcohol']   // eggs moved to FOOD_KEYS on 2026-10-24;
 
 // FOOD_KEYS: foods the user can say they do not eat (page groups 2, 3 and 4).
 // Onion and garlic are two choices, and each root vegetable is its own choice
@@ -109,7 +109,7 @@ export const FOOD_KEYS = [
 // tied to the level (page group 4: "Warnings and reminders").
 export const WARNING_KEYS = ['unclear_source', 'eating_after_sunset', 'milk_with_pulses'];
 
-export const EDITABLE = [...FOOD_KEYS, ...WARNING_KEYS];           // 26 keys (23 foods + 3 warnings)
+export const EDITABLE = [...FOOD_KEYS, ...WARNING_KEYS];           // 27 keys (24 foods incl. eggs + 3 warnings)
 ```
 
 **Old saved lists keep their meaning.** A list saved before the split holds
@@ -265,7 +265,7 @@ described in `CLAUDE.md` is unchanged.
 ```
 THIS USER AVOIDS: onion & garlic, potato, mushrooms, honey
 THIS USER DOES NOT AVOID (eats freely): other root vegetables, brinjal/figs, yeast/fermented, sprouted pulses, fresh ginger/turmeric
-ALWAYS NOT PERMITTED (everyone): meat & fish, animal-derived, eggs, alcohol
+ALWAYS NOT PERMITTED (everyone): meat & fish, animal-derived, alcohol
 WARNINGS ON: unclear-source ingredients, eating after sunset
 WARNINGS OFF: milk mixed with pulses
 ```
@@ -566,7 +566,7 @@ and its `sendCtaUrl` button). New file `src/profile-view.js`:
 Here's what I flag for you 🙏🏾
 
 Always flagged, for everyone:
-meat & fish, eggs, alcohol, animal-made ingredients (gelatin, rennet…)
+meat & fish, alcohol, animal-made ingredients (gelatin, rennet…)
 
 You also avoid:
 • Onion
@@ -942,3 +942,7 @@ follow each user's own avoid list.
    we use a counter in a separate KV namespace?
 3. **Who reviews the Hindi and Gujarati strings** (§10 step 7a), and who are the
    3-5 test phones for the first production week (§10 step 8)?
+
+
+## Amendment 2026-10-24: eggs are a choice
+Eggs are a tickable option. Lists saved before `EGGS_OPTION_SINCE`, and all levels, keep avoiding eggs; new users with no list get the "depends on you" line for eggs.

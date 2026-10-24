@@ -15,7 +15,8 @@
 import { THRESHOLD, MEMBERS, LEVELS, ORDINAL, isValidLevel, parseStrictnessInput } from './strictness.js';
 
 // Always enforced for everyone. Never stored on the user, never a checkbox.
-export const LOCKED = ['meat_fish', 'animal_derived', 'eggs', 'alcohol'];
+// (Eggs were here until 2026-10-24; they are now an option, see EGGS_OPTION_SINCE.)
+export const LOCKED = ['meat_fish', 'animal_derived', 'alcohol'];
 
 // What the form lists, in page order, in three groups.
 //
@@ -35,7 +36,7 @@ export const LOCKED = ['meat_fish', 'animal_derived', 'eggs', 'alcohol'];
 // root vegetables" box). Old saved lists still mean what they meant: see
 // LEGACY_KEYS.
 const AVOID_KEYS = [
-  'onion', 'garlic', 'potato', 'mushroom', 'honey',
+  'onion', 'garlic', 'potato', 'mushroom', 'honey', 'eggs',
   'brinjal_figs', 'yeast', 'sprouted_pulses', 'fresh_ginger_turmeric',
 ];
 // Potato, onion, garlic and fresh ginger/turmeric are roots too but have their
@@ -146,6 +147,25 @@ export function deriveFromLevel(level) {
   return out;
 }
 
+// Eggs became a tickable option on EGGS_OPTION_SINCE (they used to be always
+// banned). A list saved BEFORE that moment has no 'eggs' in it simply because
+// there was no such box, not because the person eats eggs. So such a list is read
+// as "avoids eggs", otherwise everyone who had saved a list would have been
+// silently loosened the moment this shipped. A list saved at or after the moment
+// is exactly what the person chose. A list with no save time is treated as old
+// (the protective direction: a false ✋ is better than a false ✅).
+//
+// The form clamps the save time of a list saved just after the deploy up to this
+// moment, so a real choice made in that first minute is not mistaken for an old
+// list (see prefs-route.js). Set this a minute or two AFTER the deploy.
+export const EGGS_OPTION_SINCE = '2026-10-24T04:00:00.000Z';
+export const EGGS_OPTION_SINCE_MS = Date.parse(EGGS_OPTION_SINCE);
+
+function savedBeforeEggsWereAChoice(user) {
+  const at = Date.parse(user?.restrictions_set_at);
+  return !Number.isFinite(at) || at < EGGS_OPTION_SINCE_MS;
+}
+
 // Stored `restrictions` can arrive as an array (Supabase jsonb, KV) or, if a
 // layer double-encoded it, as a JSON string. Anything else is "not an answer".
 // Returns an array of strings, or null when there is no stored answer.
@@ -187,6 +207,7 @@ export function effectiveRestrictions(user) {
 
   if (stored) {
     avoided = new Set(expandLegacyKeys(stored).filter(isEditable));
+    if (savedBeforeEggsWereAChoice(user)) avoided.add('eggs');
     source = 'form';
     answered = true;
   } else {
@@ -320,6 +341,7 @@ export const LABEL = {
   potato: 'Potato',
   mushroom: 'Mushrooms',
   honey: 'Honey',
+  eggs: 'Eggs',
   carrot: 'Carrot',
   beetroot: 'Beetroot',
   radish: 'Radish (mooli)',
@@ -353,6 +375,7 @@ export const CATEGORY_TEXT = {
   potato: 'Potato (including starch, chips, flour)',
   mushroom: 'Mushrooms / fungi',
   honey: 'Honey',
+  eggs: 'Eggs (egg, egg white, yolk, albumin, egg powder, and egg-based dishes such as mayonnaise)',
   carrot: 'Carrot',
   beetroot: 'Beetroot / beet',
   radish: 'Radish / mooli',
@@ -379,7 +402,7 @@ export const WARNING_TEXT = {
   milk_with_pulses: 'flag it if relevant when ON, do not raise it when OFF',
 };
 
-const LOCKED_LINE = 'meat & fish, animal-derived ingredients (gelatin, rennet, isinglass, cochineal/carmine, shellac, bone phosphate), eggs, alcohol';
+const LOCKED_LINE = 'meat & fish, animal-derived ingredients (gelatin, rennet, isinglass, cochineal/carmine, shellac, bone phosphate), alcohol';
 
 // The static (cached) rules block for a Jain user on the restrictions path.
 export function renderRestrictionRules() {
@@ -402,7 +425,6 @@ ALWAYS NOT PERMITTED — every user, no exceptions:
 - Meat & fish (and fish sauce, oyster sauce, anchovy, lard, tallow, suet)
 - Animal-derived products: gelatin, rennet (non-microbial), isinglass,
   cochineal/carmine, shellac, bone phosphate
-- Eggs
 - Alcohol
 
 CATEGORIES A USER MAY AVOID — judge a food against a category ONLY when the

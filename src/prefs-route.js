@@ -23,7 +23,10 @@ import {
 import { getUser, fetchProfile, updateUserVerified, PROFILE_SELECT_FIELDS } from './database.js';
 import { sendMessage } from './whatsapp.js';
 import { logEvent } from './events.js';
-import { effectiveRestrictions, EDITABLE, fallbackLevel, prefsRoutesEnabled, expandLegacyKeys, collapseRoots } from './restrictions.js';
+import {
+  effectiveRestrictions, EDITABLE, fallbackLevel, prefsRoutesEnabled, expandLegacyKeys, collapseRoots,
+  EGGS_OPTION_SINCE_MS,
+} from './restrictions.js';
 import { renderPrefsPage, renderDeadPage, waLinkFor } from './prefs-page.js';
 import { buildConfirmationText } from './prefs-messages.js';
 import { LANGS, normalizeLang } from './prefs-strings.js';
@@ -162,7 +165,9 @@ export async function handlePrefsApi(req, env, ctx) {
   const wanted = new Set(expandLegacyKeys(body.checked.filter((k) => typeof k === 'string')));
   // Only keys on the form are accepted (the browser is untrusted); the
   // always-flagged foods are not editable, so they can never be written here.
-  const restrictions = EDITABLE.filter((k) => wanted.has(k));
+  // The page that sent this: 2 = it showed the Eggs box. A page opened before eggs
+  // became a choice has no such box, so it cannot say anything about eggs.
+  const pageVersion = Number(body.v) >= 2 ? 2 : 1;
 
   const row = await lookupSession(body.token, env);
   if (!sessionIsLive(row)) return jsonResponse({ ok: false, reason: 'expired' }, 410);
@@ -173,13 +178,30 @@ export async function handlePrefsApi(req, env, ctx) {
 
   const lang = LANGS.includes(body.lang) ? body.lang : normalizeLang(user.language);
 
+  // What they had before this save (their saved list, or the one derived from their
+  // old level; an old list counts as avoiding eggs). Needed for the eggs rule below
+  // and for the "what changed" lines.
+  const before = effectiveRestrictions(user);
+
+  // An old page cannot express an egg decision, so keep exactly what they had: a
+  // user who avoided eggs still does (and a user with no list yet is treated as
+  // avoiding them, the protective default). Only a page that SHOWED the Eggs box is
+  // allowed to change it. Without this, a page opened before the deploy would
+  // silently turn "avoids eggs" into "eats eggs" when saved.
+  const eggsAvoided = pageVersion >= 2
+    ? wanted.has('eggs')
+    : (before.answered ? before.foods.has('eggs') : true);
+  const restrictions = EDITABLE.filter((k) => (k === 'eggs' ? eggsAvoided : wanted.has(k)));
+
   // Lease: whichever of two concurrent saves PostgREST applies second gets nothing.
   const leased = await leaseSession(body.token, env);
   if (!leased) return jsonResponse({ ok: false, reason: 'expired' }, 410);
 
   const fields = {
     restrictions,
-    restrictions_set_at: new Date().toISOString(),
+    // Never earlier than the moment eggs became a choice: a list saved in the first
+    // minute after the deploy is a real decision, not an old list (restrictions.js).
+    restrictions_set_at: new Date(Math.max(Date.now(), EGGS_OPTION_SINCE_MS)).toISOString(),
     // Rollback safety net only: the loosest level that is at least as strict as
     // this list. Never shown, and never read while the feature is on.
     strictness: fallbackLevel(restrictions),
@@ -197,8 +219,7 @@ export async function handlePrefsApi(req, env, ctx) {
   // The server sends the WhatsApp receipt itself, the moment the save is
   // committed. The save stands whether or not the message goes through; the
   // result only decides which wording the saved page shows.
-  const before = effectiveRestrictions(user);
-  const after = effectiveRestrictions({ restrictions });
+  const after = effectiveRestrictions({ restrictions, restrictions_set_at: fields.restrictions_set_at });
   // What changed, for the saved screen: against the list they had (their saved
   // list, or the one derived from their old level); a user with no list gets
   // everything they ticked as "added".

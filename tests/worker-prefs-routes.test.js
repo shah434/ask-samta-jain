@@ -35,7 +35,7 @@ describe('the form routes are reached before the webhook checks', () => {
   });
 
   it('POST /api/prefs works with NO WhatsApp signature even though APP_SECRET is set (not the webhook\'s 401)', async () => {
-    const res = await post('/api/prefs', { token: 'tok-live', checked: ['potato'] }, { Origin: ORIGIN });
+    const res = await post('/api/prefs', { v: 2, token: 'tok-live', checked: ['potato'] }, { Origin: ORIGIN });
     expect(res.status).toBe(200);
     expect(backend.state.users[0].restrictions).toEqual(['potato']);
   });

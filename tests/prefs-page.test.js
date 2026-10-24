@@ -18,7 +18,7 @@ describe('renderPrefsPage', () => {
   it('has one checkbox per editable key, in catalog order', () => {
     const values = [...html.matchAll(/<input type="checkbox" name="k" value="([a-z_]+)"/g)].map((m) => m[1]);
     expect(values).toEqual(EDITABLE);
-    expect(values).toHaveLength(26);
+    expect(values).toHaveLength(27);
   });
 
   it('pre-ticks exactly the keys it is given', () => {
@@ -29,7 +29,7 @@ describe('renderPrefsPage', () => {
   });
 
   it('never offers a locked food as a checkbox', () => {
-    for (const locked of ['meat_fish', 'animal_derived', 'eggs', 'alcohol']) {
+    for (const locked of ['meat_fish', 'animal_derived', 'alcohol']) {
       expect(html).not.toContain(`value="${locked}"`);
     }
   });
@@ -177,6 +177,25 @@ describe('what changed, on the saved screen', () => {
         expect(d.i18n[l][`cat_${k}`], `${l}.cat_${k}`).toBeTruthy();
       }
     }
+  });
+});
+
+describe('the Eggs option', () => {
+  const html = page({ ticked: new Set(['eggs']) });
+
+  it('is a checkbox in the "tick what you avoid" group, straight after Honey, and can be pre-ticked', () => {
+    const group = html.match(/<div class="card" data-group="avoid">([\s\S]*?)<\/div>/)[1];
+    const keys = [...group.matchAll(/value="([a-z_]+)"/g)].map((m) => m[1]);
+    expect(keys.indexOf('eggs')).toBe(keys.indexOf('honey') + 1);
+    expect(html).toMatch(/value="eggs" checked/);
+  });
+
+  it('is no longer part of the always-flagged note', () => {
+    expect(html).not.toMatch(/Meat &amp; fish, eggs/);
+  });
+
+  it('the page tells the server which version it is, so an old page cannot change the eggs setting', () => {
+    expect(html).toContain('v: 2');
   });
 });
 

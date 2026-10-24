@@ -6,6 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   LOCKED, EDITABLE, FOOD_KEYS, WARNING_KEYS, ROOT_KEYS, LEGACY_KEYS, ALL_ROOTS, LEVEL_DEPENDENT_FOODS,
+  EGGS_OPTION_SINCE, EGGS_OPTION_SINCE_MS,
   isEditable, expandLegacyKeys, collapseRoots, LEVEL_PRESET_THRESHOLD, deriveFromLevel,
   effectiveRestrictions, fallbackLevel, prefsEnabledFor, usesRestrictions,
   shouldOfferForm, PREFS_OFFER_MAX,
@@ -19,14 +20,17 @@ const SPLIT = {
   other_root_veg: ['carrot', 'beetroot', 'radish', 'turnip', 'yam', 'sweet_potato', 'taro', 'leek', 'spring_onion', 'lotus_root', 'water_chestnut'],
 };
 
+// A list saved AFTER eggs became a choice (means exactly what it says); and one saved BEFORE.
+const FRESH = { restrictions_set_at: '2099-01-01T00:00:00.000Z' };
+
 describe('catalog', () => {
-  it('has 23 food keys + 3 warning keys = 26 editable, and 4 locked, no overlap, no duplicates', () => {
-    expect(FOOD_KEYS).toHaveLength(23);
+  it('has 24 food keys + 3 warning keys = 27 editable, and 3 locked, no overlap, no duplicates', () => {
+    expect(FOOD_KEYS).toHaveLength(24);
     expect(ROOT_KEYS).toHaveLength(11);
     expect(WARNING_KEYS).toEqual(['unclear_source', 'eating_after_sunset', 'milk_with_pulses']);
     expect(EDITABLE).toEqual([...FOOD_KEYS, ...WARNING_KEYS]);
-    expect(new Set(EDITABLE).size).toBe(26);
-    expect(LOCKED).toHaveLength(4);
+    expect(new Set(EDITABLE).size).toBe(27);
+    expect(LOCKED).toEqual(['meat_fish', 'animal_derived', 'alcohol']);
     expect(EDITABLE.filter((k) => LOCKED.includes(k))).toEqual([]);
   });
 
@@ -68,22 +72,22 @@ describe('catalog', () => {
 describe('deriveFromLevel — the table in spec §5', () => {
   it('Strict avoids every level-dependent food (onion, garlic and every root vegetable included) and turns on all three warnings', () => {
     expect([...deriveFromLevel('strict')].sort()).toEqual([
-      'brinjal_figs', 'eating_after_sunset', 'fresh_ginger_turmeric', 'honey', 'milk_with_pulses',
+      'brinjal_figs', 'eating_after_sunset', 'eggs', 'fresh_ginger_turmeric', 'honey', 'milk_with_pulses',
       'mushroom', 'onion', 'garlic', 'potato', 'sprouted_pulses', 'unclear_source', 'yeast',
       ...SPLIT.other_root_veg,
     ].sort());
-    expect(deriveFromLevel('strict').size).toBe(23);
+    expect(deriveFromLevel('strict').size).toBe(24);
   });
 
   it('Moderate avoids onion, garlic, potato, mushroom, honey and warns on unclear sources only (no root vegetable)', () => {
     expect([...deriveFromLevel('moderate')].sort()).toEqual(
-      ['garlic', 'honey', 'mushroom', 'onion', 'potato', 'unclear_source']
+      ['eggs', 'garlic', 'honey', 'mushroom', 'onion', 'potato', 'unclear_source']
     );
     for (const k of SPLIT.other_root_veg) expect(deriveFromLevel('moderate').has(k), k).toBe(false);
   });
 
-  it('Flexible avoids nothing beyond the locked four', () => {
-    expect([...deriveFromLevel('flex')]).toEqual([]);
+  it('Flexible avoids only eggs (which every level has always avoided)', () => {
+    expect([...deriveFromLevel('flex')]).toEqual(['eggs']);
   });
 
   it('levels nest: strict ⊇ moderate ⊇ flex', () => {
@@ -155,14 +159,14 @@ describe('verdict equivalence with the old rule (the "nothing changes on deploy"
 
 describe('effectiveRestrictions', () => {
   it('stored array → source form, answered', () => {
-    const r = effectiveRestrictions({ restrictions: ['potato', 'honey'] });
+    const r = effectiveRestrictions({ ...FRESH, restrictions: ['potato', 'honey'] });
     expect(r.source).toBe('form');
     expect(r.answered).toBe(true);
     expect([...r.avoided].sort()).toEqual(['honey', 'potato']);
   });
 
   it('empty array is a real answer (avoids only the locked four), not "unanswered"', () => {
-    const r = effectiveRestrictions({ restrictions: [] });
+    const r = effectiveRestrictions({ ...FRESH, restrictions: [] });
     expect(r.answered).toBe(true);
     expect(r.source).toBe('form');
     expect(r.avoided.size).toBe(0);
@@ -170,7 +174,7 @@ describe('effectiveRestrictions', () => {
   });
 
   it('empty array beats a strictness level (restrictions take precedence)', () => {
-    const r = effectiveRestrictions({ restrictions: [], strictness: 'strict' });
+    const r = effectiveRestrictions({ ...FRESH, restrictions: [], strictness: 'strict' });
     expect(r.source).toBe('form');
     expect(r.avoided.size).toBe(0);
   });
@@ -202,15 +206,16 @@ describe('effectiveRestrictions', () => {
   });
 
   it('a double-encoded JSON array string still works', () => {
-    const r = effectiveRestrictions({ restrictions: '["potato"]' });
+    const r = effectiveRestrictions({ ...FRESH, restrictions: '["potato"]' });
     expect(r.source).toBe('form');
     expect([...r.avoided]).toEqual(['potato']);
-    expect(effectiveRestrictions({ restrictions: '[]' }).answered).toBe(true);
+    expect(effectiveRestrictions({ ...FRESH, restrictions: '[]' }).answered).toBe(true);
   });
 
   it('drops unknown keys, locked keys, non-strings and duplicates', () => {
     const r = effectiveRestrictions({
-      restrictions: ['potato', 'potato', 'meat_fish', 'eggs', 'made_up', 7, null, 'ginger_turmeric'],
+      ...FRESH,
+      restrictions: ['potato', 'potato', 'meat_fish', 'alcohol', 'animal_derived', 'made_up', 7, null, 'ginger_turmeric'],
     });
     expect([...r.avoided]).toEqual(['potato']);
     // locked keys are in `all` because they are ALWAYS in it, not because they were stored
@@ -224,12 +229,12 @@ describe('effectiveRestrictions', () => {
 
   it('legacy level spellings still resolve (very_strict → strict, relaxed → flex)', () => {
     expect(effectiveRestrictions({ strictness: 'very_strict' }).avoided.has('carrot')).toBe(true);
-    expect(effectiveRestrictions({ strictness: 'relaxed' }).avoided.size).toBe(0);
-    expect(effectiveRestrictions({ strictness: 'flexible' }).avoided.size).toBe(0);
+    expect([...effectiveRestrictions({ strictness: 'relaxed' }).avoided]).toEqual(['eggs']);
+    expect([...effectiveRestrictions({ strictness: 'flexible' }).avoided]).toEqual(['eggs']);
   });
 
   it('returns Sets; `all` is LOCKED ∪ ticked foods, and a warning never lands in it', () => {
-    const r = effectiveRestrictions({ restrictions: ['honey', 'unclear_source', 'eating_after_sunset'] });
+    const r = effectiveRestrictions({ ...FRESH, restrictions: ['honey', 'unclear_source', 'eating_after_sunset'] });
     expect(r.avoided).toBeInstanceOf(Set);
     expect(r.all).toBeInstanceOf(Set);
     expect([...r.foods]).toEqual(['honey']);
@@ -266,23 +271,23 @@ describe('the split: onion, garlic and each root vegetable are their own options
   });
 
   it('a list saved BEFORE the split still avoids what it avoided (never "avoid nothing")', () => {
-    const r = effectiveRestrictions({ restrictions: ['onion_garlic'] });
+    const r = effectiveRestrictions({ ...FRESH, restrictions: ['onion_garlic'] });
     expect([...r.foods].sort()).toEqual(['garlic', 'onion']);
     expect(r.answered).toBe(true);
     expect(r.source).toBe('form');
 
-    const roots = effectiveRestrictions({ restrictions: ['other_root_veg'] });
+    const roots = effectiveRestrictions({ ...FRESH, restrictions: ['other_root_veg'] });
     expect([...roots.foods].sort()).toEqual([...SPLIT.other_root_veg].sort());
   });
 
   it('old and new keys mix, de-duplicate, and unknown keys are still dropped', () => {
-    const r = effectiveRestrictions({ restrictions: ['onion_garlic', 'onion', 'potato', 'made_up', 'meat_fish', 'unclear_source'] });
+    const r = effectiveRestrictions({ ...FRESH, restrictions: ['onion_garlic', 'onion', 'potato', 'made_up', 'meat_fish', 'unclear_source'] });
     expect([...r.foods].sort()).toEqual(['garlic', 'onion', 'potato']);
     expect([...r.warnings]).toEqual(['unclear_source']);
   });
 
   it('a double-encoded old list is translated too', () => {
-    expect([...effectiveRestrictions({ restrictions: '["onion_garlic"]' }).foods].sort()).toEqual(['garlic', 'onion']);
+    expect([...effectiveRestrictions({ ...FRESH, restrictions: '["onion_garlic"]' }).foods].sort()).toEqual(['garlic', 'onion']);
   });
 
   it('fallbackLevel understands an old list (rolling back never loosens it)', () => {
@@ -304,18 +309,18 @@ describe('the split: onion, garlic and each root vegetable are their own options
     expect(ROOT_KEYS.some((k) => mod.foods.has(k))).toBe(false);
     const strict = effectiveRestrictions({ strictness: 'strict' });
     expect(ROOT_KEYS.every((k) => strict.foods.has(k))).toBe(true);
-    expect(effectiveRestrictions({ strictness: 'flex' }).foods.size).toBe(0);
+    expect([...effectiveRestrictions({ strictness: 'flex' }).foods]).toEqual(['eggs']); // only eggs
   });
 
   it('a user can avoid some root vegetables and not others', () => {
-    const r = effectiveRestrictions({ restrictions: ['beetroot', 'radish'] });
+    const r = effectiveRestrictions({ ...FRESH, restrictions: ['beetroot', 'radish'] });
     expect([...r.foods].sort()).toEqual(['beetroot', 'radish']);
     expect(r.all.has('carrot')).toBe(false);
   });
 
   it('the foods that make a new user\'s verdict "depends on your list" are the level-dependent ones', () => {
-    expect(LEVEL_DEPENDENT_FOODS).toHaveLength(20); // 23 foods minus dairy, leafy vegetables, multi-seeded fruit
-    for (const k of ['onion', 'garlic', 'potato', ...ROOT_KEYS]) expect(LEVEL_DEPENDENT_FOODS).toContain(k);
+    expect(LEVEL_DEPENDENT_FOODS).toHaveLength(21); // 24 foods minus dairy, leafy vegetables, multi-seeded fruit
+    for (const k of ['onion', 'garlic', 'potato', 'eggs', ...ROOT_KEYS]) expect(LEVEL_DEPENDENT_FOODS).toContain(k);
     for (const k of ['dairy', 'leafy_veg', 'multi_seed_fruit']) expect(LEVEL_DEPENDENT_FOODS).not.toContain(k);
   });
 });
@@ -487,5 +492,82 @@ describe('shouldOfferForm — when the "set your list" button is offered', () =>
     // the rule takes no time input at all
     expect(shouldOfferForm.length).toBe(1);
     expect(Object.keys(base)).not.toContain('lastOfferAt');
+  });
+});
+
+describe('eggs are a choice (since EGGS_OPTION_SINCE) and old lists keep avoiding them', () => {
+  const OLD = new Date(EGGS_OPTION_SINCE_MS - 3 * 24 * 3600 * 1000).toISOString();   // saved 3 days before
+  const JUST_BEFORE = new Date(EGGS_OPTION_SINCE_MS - 1).toISOString();
+  const AT = EGGS_OPTION_SINCE;
+  const JUST_AFTER = new Date(EGGS_OPTION_SINCE_MS + 1).toISOString();
+
+  it('eggs are an option on the form and no longer in the always-banned list', () => {
+    expect(LOCKED).not.toContain('eggs');
+    expect(EDITABLE).toContain('eggs');
+    expect(FOOD_KEYS).toContain('eggs');
+    expect(isEditable('eggs')).toBe(true);
+  });
+
+  it('every level still avoids eggs (so existing level users see no change)', () => {
+    for (const level of LEVELS) {
+      expect(deriveFromLevel(level).has('eggs'), level).toBe(true);
+      expect(effectiveRestrictions({ strictness: level }).foods.has('eggs'), level).toBe(true);
+    }
+    // ...as the ORIGINAL table says: never permitted at any level
+    expect(THRESHOLD.eggs).toBe(99);
+  });
+
+  it('a list saved BEFORE the cutoff avoids eggs even though it does not contain them (no box existed)', () => {
+    for (const list of [[], ['potato'], ['onion', 'garlic'], ['onion_garlic', 'other_root_veg']]) {
+      const r = effectiveRestrictions({ restrictions: list, restrictions_set_at: OLD });
+      expect(r.foods.has('eggs'), JSON.stringify(list)).toBe(true);
+      expect(r.all.has('eggs')).toBe(true);
+    }
+  });
+
+  it('the boundary: one millisecond before the cutoff is old; the cutoff itself and after is the person\'s own choice', () => {
+    expect(effectiveRestrictions({ restrictions: ['potato'], restrictions_set_at: JUST_BEFORE }).foods.has('eggs')).toBe(true);
+    expect(effectiveRestrictions({ restrictions: ['potato'], restrictions_set_at: AT }).foods.has('eggs')).toBe(false);
+    expect(effectiveRestrictions({ restrictions: ['potato'], restrictions_set_at: JUST_AFTER }).foods.has('eggs')).toBe(false);
+  });
+
+  it('a list saved after the cutoff means exactly what it says: eggs only if listed', () => {
+    expect(effectiveRestrictions({ restrictions: [], restrictions_set_at: JUST_AFTER }).foods.size).toBe(0);
+    expect(effectiveRestrictions({ restrictions: ['eggs'], restrictions_set_at: JUST_AFTER }).foods.has('eggs')).toBe(true);
+    expect(effectiveRestrictions({ restrictions: ['potato', 'honey'], restrictions_set_at: JUST_AFTER }).foods.has('eggs')).toBe(false);
+  });
+
+  it('a list with no save time, or an unreadable one, is treated as old (the protective direction)', () => {
+    for (const restrictions_set_at of [undefined, null, '', 'not a date', 12345 - 99999999999999999999]) {
+      const r = effectiveRestrictions({ restrictions: ['potato'], restrictions_set_at });
+      expect(r.foods.has('eggs'), String(restrictions_set_at)).toBe(true);
+    }
+  });
+
+  it('a list that names eggs avoids them whenever it was saved', () => {
+    for (const at of [OLD, AT, JUST_AFTER]) {
+      expect(effectiveRestrictions({ restrictions: ['eggs'], restrictions_set_at: at }).foods.has('eggs')).toBe(true);
+    }
+  });
+
+  it('a user with no list yet avoids nothing by default (they get the "depends on you" line)', () => {
+    const r = effectiveRestrictions({});
+    expect(r.answered).toBe(false);
+    expect(r.foods.size).toBe(0);
+  });
+
+  it('eggs are among the foods that make a new user\'s verdict "depends on your list"', () => {
+    expect(LEVEL_DEPENDENT_FOODS).toContain('eggs');
+  });
+
+  it('rolling back never loosens: a list is covered by a level that avoids eggs anyway', () => {
+    expect(fallbackLevel(['eggs'])).toBe('flex');
+    expect(fallbackLevel(['eggs', 'potato'])).toBe('moderate');
+    expect(fallbackLevel(['eggs', 'carrot'])).toBe('strict');
+  });
+
+  it('the cutoff is a valid time, and expressed in one place', () => {
+    expect(Number.isFinite(EGGS_OPTION_SINCE_MS)).toBe(true);
+    expect(new Date(EGGS_OPTION_SINCE_MS).toISOString()).toBe(EGGS_OPTION_SINCE);
   });
 });

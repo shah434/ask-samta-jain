@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { handlePrefsPage, handlePrefsApi } from '../src/prefs-route.js';
 import { makeBackend, makeEnv, baseUser, liveSession, PHONE } from './helpers/fake-backend.js';
 import { hashPhone } from '../src/utils.js';
-import { EDITABLE, ROOT_KEYS } from '../src/restrictions.js';
+import { EDITABLE, ROOT_KEYS, EGGS_OPTION_SINCE, EGGS_OPTION_SINCE_MS, effectiveRestrictions } from '../src/restrictions.js';
 
 const ORIGIN = 'https://prefs.example.com';
 let backend;
@@ -35,8 +35,11 @@ const page = async (token, headers) => {
   const res = await handlePrefsPage(getReq(token, headers), env, ctx);
   return { res, html: await res.text() };
 };
+// Like the real page, a save says it comes from the current page (v: 2, which shows the
+// Eggs box). Pass { v: 1 } or omit it explicitly to simulate a page opened earlier.
 const save = async (body, headers) => {
-  const res = await handlePrefsApi(postReq(body, headers), env, ctx);
+  const withVersion = body && typeof body === 'object' && !Array.isArray(body) && !('v' in body) ? { v: 2, ...body } : body;
+  const res = await handlePrefsApi(postReq(withVersion, headers), env, ctx);
   return { res, json: await res.json().catch(() => null) };
 };
 const sessionRow = () => backend.state.prefs_sessions[0];
@@ -90,7 +93,7 @@ describe('GET /prefs — the page', () => {
     setup({ users: [baseUser({ strictness: 'moderate' })] });
     const { html } = await page('tok-live');
     const checked = [...html.matchAll(/value="([a-z_]+)" checked/g)].map((m) => m[1]);
-    expect(checked.sort()).toEqual(['garlic', 'honey', 'mushroom', 'onion', 'potato', 'unclear_source']);
+    expect(checked.sort()).toEqual(['eggs', 'garlic', 'honey', 'mushroom', 'onion', 'potato', 'unclear_source']);
   });
 
   it('a new user\'s form opens with nothing ticked', async () => {
@@ -255,7 +258,7 @@ describe('POST /api/prefs — a successful save', () => {
   });
 
   it('keeps catalog order, drops duplicates, unknown keys, locked foods and non-strings', async () => {
-    await save({ token: 'tok-live', checked: ['honey', 'potato', 'potato', 'meat_fish', 'eggs', 'alcohol', 'animal_derived', 'made_up', 7, null, {}, 'ginger_turmeric'] });
+    await save({ token: 'tok-live', checked: ['honey', 'potato', 'potato', 'meat_fish', 'alcohol', 'animal_derived', 'made_up', 7, null, {}, 'ginger_turmeric'] });
     expect(userRow().restrictions).toEqual(['potato', 'honey']);
   });
 
@@ -306,7 +309,7 @@ describe('POST /api/prefs — a successful save', () => {
     setup({ users: [baseUser({ strictness: 'moderate' })] });
     await save({ token: 'tok-live', checked: ['onion', 'garlic'] });
     const body = backend.state.sent[0].body;
-    expect(body).toContain('You stopped flagging: Potato, Mushrooms, Honey, Unclear-source ingredients.');
+    expect(body).toContain('You stopped flagging: Potato, Mushrooms, Honey, Eggs, Unclear-source ingredients.');
   });
 
   it('writes the confirmation in the chosen language', async () => {
@@ -402,7 +405,7 @@ describe('POST /api/prefs — the split, old pages, and what changed', () => {
 
   it('measures change against the list derived from an existing user\'s level', async () => {
     setup({ users: [baseUser({ strictness: 'moderate' })] });
-    const { json } = await save({ token: 'tok-live', checked: ['onion', 'garlic', 'potato', 'mushroom', 'honey', 'unclear_source'] });
+    const { json } = await save({ token: 'tok-live', checked: ['onion', 'garlic', 'potato', 'mushroom', 'honey', 'eggs', 'unclear_source'] });
     expect(json.changes).toEqual({ added: [], removed: [] }); // saving what they already had changes nothing
   });
 
@@ -432,6 +435,126 @@ describe('POST /api/prefs — the split, old pages, and what changed', () => {
   it('the answer carries nothing but keys and the wa.me link (no personal text)', async () => {
     const { json } = await save({ token: 'tok-live', checked: ['potato'] });
     expect(Object.keys(json).sort()).toEqual(['changes', 'messageSent', 'ok', 'waLink']);
+  });
+});
+
+describe('POST /api/prefs — eggs are a choice, and nobody is silently loosened', () => {
+  const OLD = new Date(EGGS_OPTION_SINCE_MS - 2 * 24 * 3600 * 1000).toISOString();
+  const eggsAvoidedNow = () => effectiveRestrictions(userRow()).foods.has('eggs');
+
+  it('the form shows an Eggs box, in the "tick what you avoid" group, with an example', async () => {
+    const { html } = await page('tok-live');
+    expect(html).toContain('value="eggs"');
+    expect(html).toContain('including egg white, yolk, powder, mayonnaise');
+    // not in the always-flagged note any more
+    expect(html).not.toMatch(/Meat &amp; fish, eggs/);
+    expect(html).toContain('Meat &amp; fish, alcohol, and animal-made ingredients');
+  });
+
+  it('a list saved before eggs were a choice opens with Eggs ticked (they were always banned)', async () => {
+    setup({ users: [baseUser({ restrictions: ['potato'], restrictions_set_at: OLD })] });
+    const { html } = await page('tok-live');
+    const checked = [...html.matchAll(/value="([a-z_]+)" checked/g)].map((m) => m[1]);
+    expect(checked.sort()).toEqual(['eggs', 'potato']);
+  });
+
+  it('the current page can tick Eggs, and it is saved', async () => {
+    await save({ v: 2, token: 'tok-live', checked: ['eggs', 'potato'] });
+    expect(userRow().restrictions).toEqual(['potato', 'eggs']);
+    expect(eggsAvoidedNow()).toBe(true);
+  });
+
+  it('the current page can UNtick Eggs, and that choice is respected (the person eats eggs)', async () => {
+    setup({ users: [baseUser({ restrictions: ['potato', 'eggs'], restrictions_set_at: OLD })] });
+    await save({ v: 2, token: 'tok-live', checked: ['potato'] });
+    expect(userRow().restrictions).toEqual(['potato']);
+    expect(eggsAvoidedNow()).toBe(false);
+  });
+
+  it('...and it shows in what changed, in the page answer and in the WhatsApp summary', async () => {
+    setup({ users: [baseUser({ restrictions: ['potato', 'eggs'], restrictions_set_at: OLD })] });
+    const { json } = await save({ v: 2, token: 'tok-live', checked: ['potato'] });
+    expect(json.changes).toEqual({ added: [], removed: ['eggs'] });
+    expect(backend.state.sent[0].body).toContain('You stopped flagging: Eggs.');
+  });
+
+  it('a page opened BEFORE the deploy (no v) cannot loosen anyone: an old list keeps avoiding eggs', async () => {
+    setup({ users: [baseUser({ restrictions: ['potato'], restrictions_set_at: OLD })] });
+    const { res } = await save({ v: undefined, token: 'tok-live', checked: ['potato', 'honey'] });
+    expect(res.status).toBe(200);
+    expect(userRow().restrictions).toEqual(['potato', 'honey', 'eggs']);
+    expect(eggsAvoidedNow()).toBe(true);
+  });
+
+  it('...a payload with no version field at all behaves the same', async () => {
+    setup({ users: [baseUser({ restrictions: ['potato'], restrictions_set_at: OLD })] });
+    const body = { token: 'tok-live', checked: ['potato'] };
+    const res = await handlePrefsApi(postReq(body), env, ctx);
+    expect(res.status).toBe(200);
+    expect(userRow().restrictions).toContain('eggs');
+  });
+
+  it('...an old page cannot add eggs for someone who had chosen to eat them either (their choice is kept)', async () => {
+    setup({ users: [baseUser({ restrictions: ['potato'], restrictions_set_at: new Date(EGGS_OPTION_SINCE_MS + 60000).toISOString() })] });
+    await save({ v: 1, token: 'tok-live', checked: ['potato', 'honey'] });
+    expect(userRow().restrictions).toEqual(['potato', 'honey']);
+    expect(eggsAvoidedNow()).toBe(false);
+  });
+
+  it('...an old page for a user with a LEVEL (who avoided eggs) keeps eggs avoided', async () => {
+    setup({ users: [baseUser({ strictness: 'flex' })] });
+    await save({ v: 1, token: 'tok-live', checked: [] });
+    expect(userRow().restrictions).toEqual(['eggs']);
+  });
+
+  it('...an old page for a brand-new user avoids eggs (the protective default)', async () => {
+    await save({ v: 1, token: 'tok-live', checked: ['potato'] });
+    expect(userRow().restrictions).toEqual(['potato', 'eggs']);
+  });
+
+  it('...and an old page never loosens even when it posts the old combined keys', async () => {
+    setup({ users: [baseUser({ restrictions: ['onion_garlic'], restrictions_set_at: OLD })] });
+    await save({ v: 1, token: 'tok-live', checked: ['onion_garlic'] });
+    const saved = userRow().restrictions;
+    expect(saved).toEqual(expect.arrayContaining(['onion', 'garlic', 'eggs']));
+  });
+
+  it('the save time is never earlier than the cutoff, so a choice made in the first minute after deploy is respected', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(EGGS_OPTION_SINCE_MS - 90 * 1000)); // 90 seconds BEFORE the cutoff
+      setup({ users: [baseUser({ restrictions: ['potato', 'eggs'], restrictions_set_at: OLD })] });
+      vi.setSystemTime(new Date(EGGS_OPTION_SINCE_MS - 90 * 1000));
+      await save({ v: 2, token: 'tok-live', checked: ['potato'] }); // the person unticks eggs
+      expect(userRow().restrictions_set_at).toBe(EGGS_OPTION_SINCE);
+      expect(eggsAvoidedNow()).toBe(false); // their choice stands: it was not mistaken for an old list
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('after the cutoff the save time is simply the time of the save', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const later = new Date(EGGS_OPTION_SINCE_MS + 5 * 3600 * 1000);
+      vi.setSystemTime(later);
+      setup();
+      vi.setSystemTime(later);
+      await save({ v: 2, token: 'tok-live', checked: ['potato'] });
+      expect(userRow().restrictions_set_at).toBe(later.toISOString());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('an existing user\'s level counts eggs as avoided, so unticking them is reported as a change', async () => {
+    setup({ users: [baseUser({ strictness: 'moderate' })] });
+    const { json } = await save({ v: 2, token: 'tok-live', checked: ['onion', 'garlic', 'potato', 'mushroom', 'honey', 'unclear_source'] });
+    expect(json.changes).toEqual({ added: [], removed: ['eggs'] });
+  });
+
+  it('the cutoff constant is in the past or future relative to nothing in particular: it is a real ISO time', () => {
+    expect(EGGS_OPTION_SINCE).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
   });
 });
 

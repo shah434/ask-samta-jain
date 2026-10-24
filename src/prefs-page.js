@@ -141,7 +141,7 @@ const SCRIPT = `
     fetch('/api/prefs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: D.token, checked: checked, lang: lang })
+      body: JSON.stringify({ token: D.token, checked: checked, lang: lang, v: 2 })
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) { return { status: r.status, j: j }; });
     }).then(function (res) {

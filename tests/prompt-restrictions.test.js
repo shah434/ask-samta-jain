@@ -22,7 +22,12 @@ beforeAll(() => {
 });
 afterAll(() => vi.useRealTimers());
 
-const jain = (extra = {}) => ({ community: 'jain', timezone: 'America/New_York', city: 'Austin', ...extra });
+// A list given here is one saved AFTER eggs became a choice, so it means exactly what it says.
+const jain = (extra = {}) => ({
+  community: 'jain', timezone: 'America/New_York', city: 'Austin',
+  ...(Array.isArray(extra.restrictions) && !('restrictions_set_at' in extra) ? { restrictions_set_at: '2099-01-01T00:00:00.000Z' } : {}),
+  ...extra,
+});
 const on = { prefsOn: true };
 const staticOf = (user, opts = on) => buildSystemPrompt(user, '', '', null, opts)[0].text;
 const dynamicOf = (user, opts = on) => buildSystemPrompt(user, '', '', null, opts)[1].text;
@@ -64,9 +69,30 @@ describe('Jain restrictions static block — nothing from the old rules is lost'
     for (const word of [
       'Meat & fish', 'fish sauce', 'oyster sauce', 'anchovy', 'lard', 'tallow', 'suet',
       'gelatin', 'rennet', 'isinglass', 'cochineal/carmine', 'shellac', 'bone phosphate',
-      'Eggs', 'Alcohol',
+      'Alcohol',
     ]) expect(text, word).toContain(word);
-    expect(LOCKED).toHaveLength(4);
+    expect(LOCKED).toHaveLength(3);
+  });
+
+  it('eggs are a choice now: listed with the categories a user may avoid, NOT in the always-not-permitted list', () => {
+    const always = text.slice(text.indexOf('ALWAYS NOT PERMITTED — every user'), text.indexOf('CATEGORIES A USER MAY AVOID'));
+    expect(always).not.toMatch(/\beggs?\b/i);
+    const categories = text.slice(text.indexOf('CATEGORIES A USER MAY AVOID'), text.indexOf('WARNINGS A USER MAY TURN ON'));
+    expect(categories).toContain(CATEGORY_TEXT.eggs);
+    expect(categories).toContain('egg white');
+    expect(categories).toContain('mayonnaise');
+  });
+
+  it('the "always flag" list in the label rules no longer says eggs, and eggs are flagged by the user\'s list', () => {
+    const block = text.slice(text.indexOf('ALWAYS FLAG:'), text.indexOf('COMMUNITY SPECIFIC'));
+    const notPermitted = block.slice(0, block.indexOf('(not permitted for any user)'));
+    expect(notPermitted).not.toMatch(/\beggs\b/i);
+    expect(block).toMatch(/Flag these ONLY by the user's list: honey, eggs,/);
+  });
+
+  it('the protein-powder line follows the user\'s list for egg white', () => {
+    expect(text).toContain('egg white is NOT SAFE only if this user avoids eggs');
+    expect(text).not.toContain('egg white NOT SAFE;');
   });
 
   it('keeps the derivatives rule and the dried ginger/turmeric exception', () => {
@@ -183,14 +209,14 @@ describe('dynamic block — the per-user list', () => {
 
   it('an existing user is rendered from their level (nothing changes on deploy)', () => {
     const strict = dynamicOf(jain({ strictness: 'strict' }));
-    expect(strict).toContain('THIS USER AVOIDS: Onion, Garlic, Potato, Mushrooms, Honey, Brinjal/eggplant & figs, Yeast & fermented foods, Sprouted pulses, Fresh ginger & turmeric root, All root vegetables');
+    expect(strict).toContain('THIS USER AVOIDS: Onion, Garlic, Potato, Mushrooms, Honey, Eggs, Brinjal/eggplant & figs, Yeast & fermented foods, Sprouted pulses, Fresh ginger & turmeric root, All root vegetables');
     expect(strict).toContain('WARNINGS ON: Unclear-source ingredients, Eating after sunset, Milk mixed with pulses');
     const moderate = dynamicOf(jain({ strictness: 'moderate' }));
-    expect(moderate).toContain('THIS USER AVOIDS: Onion, Garlic, Potato, Mushrooms, Honey\n');
+    expect(moderate).toContain('THIS USER AVOIDS: Onion, Garlic, Potato, Mushrooms, Honey, Eggs\n');
     expect(moderate).toContain('THIS USER EATS FREELY: Brinjal/eggplant & figs, Yeast & fermented foods, Sprouted pulses, Fresh ginger & turmeric root, All root vegetables, Dairy,');
     expect(moderate).toContain('WARNINGS ON: Unclear-source ingredients\n');
     const flex = dynamicOf(jain({ strictness: 'flex' }));
-    expect(flex).toContain('THIS USER AVOIDS: nothing beyond the always-not-permitted foods');
+    expect(flex).toContain('THIS USER AVOIDS: Eggs\n'); // a level always avoided eggs, and still does
     expect(flex).toContain('WARNINGS ON: none');
   });
 
@@ -246,7 +272,7 @@ describe('dynamic block — the per-user list', () => {
 
 describe('renderUserLists / renderRestrictionRules', () => {
   it('lists every food exactly once between AVOIDS and EATS FREELY (root vegetables shown as one entry when all or none are avoided)', () => {
-    const r = renderUserLists({ restrictions: ['potato', 'dairy'] });
+    const r = renderUserLists({ restrictions_set_at: '2099-01-01T00:00:00.000Z', restrictions: ['potato', 'dairy'] });
     const avoids = r.match(/THIS USER AVOIDS: (.*)/)[1].split(', ');
     const eats = r.match(/THIS USER EATS FREELY: (.*)/)[1].split(', ');
     expect(avoids.sort()).toEqual(['Dairy', 'Potato']);
@@ -257,7 +283,7 @@ describe('renderUserLists / renderRestrictionRules', () => {
   });
 
   it('when only SOME root vegetables are avoided, each is named on its side', () => {
-    const r = renderUserLists({ restrictions: ['beetroot', 'radish'] });
+    const r = renderUserLists({ restrictions_set_at: '2099-01-01T00:00:00.000Z', restrictions: ['beetroot', 'radish'] });
     expect(r).toContain('THIS USER AVOIDS: Beetroot, Radish (mooli)');
     const eats = r.match(/THIS USER EATS FREELY: (.*)/)[1];
     expect(eats).toContain('Carrot');
@@ -267,23 +293,24 @@ describe('renderUserLists / renderRestrictionRules', () => {
   });
 
   it('when ALL root vegetables are avoided they are one entry on the avoid side', () => {
-    const r = renderUserLists({ restrictions: ROOT_KEYS });
+    const r = renderUserLists({ restrictions_set_at: '2099-01-01T00:00:00.000Z', restrictions: ROOT_KEYS });
     expect(r).toContain('THIS USER AVOIDS: All root vegetables');
     expect(r.match(/THIS USER EATS FREELY: (.*)/)[1]).not.toContain('Carrot');
   });
 
   it('an old saved list (onion_garlic) is told to Claude as onion AND garlic', () => {
-    expect(renderUserLists({ restrictions: ['onion_garlic'] })).toContain('THIS USER AVOIDS: Onion, Garlic');
+    expect(renderUserLists({ restrictions_set_at: '2099-01-01T00:00:00.000Z', restrictions: ['onion_garlic'] })).toContain('THIS USER AVOIDS: Onion, Garlic');
   });
 
   it('the new-user rule names onion, garlic and the root vegetables', () => {
     const text = staticOf(jain());
     expect(text).toContain('An ingredient that some users avoid gets a ⚠️ line');
-    expect(text).toMatch(/onion, garlic, potato,\s+mushrooms, honey, any root vegetable \(carrot, beetroot/);
+    expect(text).toMatch(/onion, garlic, potato,\s+mushrooms, honey, eggs, any root vegetable \(carrot, beetroot/);
   });
 
   it('the new-user foods are the level-dependent ones: everything but dairy, leafy vegetables and multi-seeded fruit', () => {
-    expect(LEVEL_DEPENDENT_FOODS).toHaveLength(20);
+    expect(LEVEL_DEPENDENT_FOODS).toHaveLength(21);
+    expect(LEVEL_DEPENDENT_FOODS).toContain('eggs');
     expect(LEVEL_DEPENDENT_FOODS).not.toContain('dairy');
     expect(LEVEL_DEPENDENT_FOODS).toContain('onion');
     expect(LEVEL_DEPENDENT_FOODS).toContain('garlic');

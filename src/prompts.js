@@ -1021,7 +1021,7 @@ UNCLEAR SOURCE — natural flavors, vitamin D3, magnesium stearate, lanolin and 
 NEW USER — the profile says the list is NOT SET YET:
 - Judge the always-not-permitted foods normally.
 - An ingredient that some users avoid gets a ⚠️ line, never ✗: onion, garlic, potato,
-  mushrooms, honey, any root vegetable (carrot, beetroot, radish, turnip, yam, sweet
+  mushrooms, honey, eggs, any root vegetable (carrot, beetroot, radish, turnip, yam, sweet
   potato, taro, leek, spring onion, lotus root, water chestnut), brinjal & figs, yeast
   & fermented foods, sprouted pulses, or fresh ginger/turmeric. Write it as
   "⚠️ [ingredient] — [category]: not everyone avoids this".
@@ -1116,7 +1116,7 @@ export const USE_CASE_LABEL_SCAN_R = swapExact(spliceLabelScanFormat(), [
   ['"Natural Flavors (chicken, celery)" → chicken is meat → ✗ for all Jain levels',
    '"Natural Flavors (chicken, celery)" → chicken is meat → ✗ for every user'],
   ['ALWAYS FLAG:\ngelatin, rennet, cochineal, carmine, E120, E441, E542, E904,\nE920, isinglass, lard, suet, tallow, animal fat,\nnatural flavors (always uncertain), may contain statements,\nhoney, eggs, alcohol, wine, vinegar (uncertain for some families),\nonion or garlic in any form, E471 (uncertain), Vitamin D3 (uncertain)',
-   'ALWAYS FLAG:\ngelatin, rennet, cochineal, carmine, E120, E441, E542, E904,\nisinglass, lard, suet, tallow, animal fat, eggs, alcohol, wine\n(not permitted for any user), and "may contain" statements (uncertain).\nFlag these ONLY by the user\'s list: honey, vinegar, onion or garlic in any form\n(categories the user must have ticked); and natural flavors, E471, E920,\nVitamin D3 (unclear source: see the UNCLEAR SOURCE rule).'],
+   'ALWAYS FLAG:\ngelatin, rennet, cochineal, carmine, E120, E441, E542, E904,\nisinglass, lard, suet, tallow, animal fat, alcohol, wine\n(not permitted for any user), and "may contain" statements (uncertain).\nFlag these ONLY by the user\'s list: honey, eggs, vinegar, onion or garlic in any form\n(categories the user must have ticked); and natural flavors, E471, E920,\nVitamin D3 (unclear source: see the UNCLEAR SOURCE rule).'],
   ['Jain users: also flag all root vegetables in ingredients (including sub-components inside parentheses)',
    'Jain users: also flag the categories this user avoids, including sub-components inside parentheses'],
   ['Recommend certified vegan cosmetics for strict users.', 'Recommend certified vegan cosmetics when a product is not safe.'],
@@ -1141,7 +1141,7 @@ export const USE_CASE_MEDICINE_R = swapExact(USE_CASE_MEDICINE, [
    '• Vitamin D3 — lanolin-derived (sheep wool): UNCERTAIN if "Unclear-source ingredients" is under WARNINGS ON, otherwise permitted with a heads-up;'],
   ['• Vitamin D2 — plant-derived: SAFE all levels', '• Vitamin D2 — plant-derived: SAFE'],
   ['• Protein powder — whey/casein are dairy (check strictness); egg white NOT SAFE;',
-   '• Protein powder — whey/casein are dairy (check whether this user avoids dairy); egg white NOT SAFE;'],
+   '• Protein powder — whey/casein are dairy (check whether this user avoids dairy); egg white is NOT SAFE only if this user avoids eggs;'],
   ['• Magnesium stearate — can be animal or vegetable source: UNCERTAIN (flag at Strict and Moderate)',
    '• Magnesium stearate — can be animal or vegetable source: UNCERTAIN (flag only if "Unclear-source ingredients" is under WARNINGS ON)'],
   ['• Lanolin-derived D3 — Strict / Moderate UNCERTAIN; Flexible PERMITTED',

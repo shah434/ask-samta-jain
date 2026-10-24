@@ -158,7 +158,7 @@ describe('buildPageI18n', () => {
 });
 
 describe('buildConfirmationText', () => {
-  const sets = (restrictions) => effectiveRestrictions({ restrictions });
+  const sets = (restrictions) => effectiveRestrictions({ restrictions, restrictions_set_at: '2099-01-01T00:00:00.000Z' });
 
   it('lists both sides, in catalog order, with the footer', () => {
     const text = buildConfirmationText({ lang: 'en', before: null, after: sets(['honey', 'onion', 'garlic']) });
@@ -211,7 +211,7 @@ describe('buildConfirmationText', () => {
 });
 
 describe('root vegetables in messages', () => {
-  const sets = (restrictions) => effectiveRestrictions({ restrictions });
+  const sets = (restrictions) => effectiveRestrictions({ restrictions, restrictions_set_at: '2099-01-01T00:00:00.000Z' });
 
   it('all eleven are shown as one entry, in every language', () => {
     expect(formatList('en', ['onion', ...ROOT_KEYS])).toBe('Onion, All root vegetables');
@@ -245,7 +245,7 @@ describe('root vegetables in messages', () => {
 });
 
 describe('"newly flagged" in the confirmation', () => {
-  const sets = (restrictions) => effectiveRestrictions({ restrictions });
+  const sets = (restrictions) => effectiveRestrictions({ restrictions, restrictions_set_at: '2099-01-01T00:00:00.000Z' });
 
   it('says what was added, and what was removed, against the list they had', () => {
     const text = buildConfirmationText({ lang: 'en', before: sets(['potato']), after: sets(['honey', 'garlic']) });
@@ -322,5 +322,29 @@ describe('the offer sentences (a different one for each offer)', () => {
 
   it('the old single "offer_body" key is gone from every language', () => {
     for (const lang of LANGS) expect(STR[lang].offer_body).toBeUndefined();
+  });
+});
+
+describe('eggs are no longer in the "always flagged" wording', () => {
+  it('English: the form note and the profile line do not list eggs; Eggs has a name in every language', () => {
+    expect(STR.en.locked_body).not.toMatch(/\beggs?\b/i);
+    expect(STR.en.profile_always).not.toMatch(/\beggs?\b/i);
+    for (const lang of LANGS) expect(STR[lang].cat_eggs, lang).toBeTruthy();
+    expect(STR.en.cat_eggs).toBe('Eggs');
+  });
+
+  it('Hindi and Gujarati: the always-flagged wording no longer says eggs either', () => {
+    for (const k of ['locked_body', 'profile_always']) {
+      expect(STR.hi[k], `hi.${k}`).not.toContain('अंडे');
+      expect(STR.gu[k], `gu.${k}`).not.toContain('ઈંડાં');
+    }
+    expect(STR.hi.cat_eggs).toContain('अंडे');
+    expect(STR.gu.cat_eggs).toContain('ઈંડાં');
+  });
+
+  it('the page label carries the English name in brackets for hi and gu', () => {
+    expect(pageLabel('hi', 'eggs')).toBe('अंडे (eggs)');
+    expect(pageLabel('gu', 'eggs')).toBe('ઈંડાં (eggs)');
+    expect(EXAMPLES.eggs).toContain('mayonnaise');
   });
 });

@@ -400,6 +400,54 @@ describe('lists saved before the split (this is live: real users may already hav
   });
 });
 
+describe('eggs (a choice since the cutoff): old lists keep avoiding them', () => {
+  const OLD = '2026-10-01T00:00:00.000Z';
+
+  it('Claude is told an OLD saved list avoids eggs, though the list never mentioned them', async () => {
+    await setup({ users: [baseUser({ restrictions: ['potato'], restrictions_set_at: OLD })] });
+    await say('is mayonnaise ok?');
+    expect(lastSystem()[1].text).toContain('THIS USER AVOIDS: Potato, Eggs');
+  });
+
+  it('Claude is told a list saved AFTER the cutoff avoids eggs only if it says so', async () => {
+    await setup({ users: [baseUser({ restrictions: ['potato'] })] });  // seeded as a recent save
+    await say('is mayonnaise ok?');
+    expect(lastSystem()[1].text).toContain('THIS USER AVOIDS: Potato\n');
+    expect(lastSystem()[1].text).toContain('THIS USER EATS FREELY: Onion, Garlic, Mushrooms, Honey, Eggs');
+  });
+
+  it('a user with a level (Flexible too) is told eggs are avoided', async () => {
+    await setup({ users: [baseUser({ strictness: 'flex' })] });
+    await say('is mayonnaise ok?');
+    expect(lastSystem()[1].text).toContain('THIS USER AVOIDS: Eggs\n');
+  });
+
+  it('eggs are no longer in the "always not permitted" line Claude sees', async () => {
+    await setup({ users: [baseUser({ restrictions: [] })] });
+    await say('is mayonnaise ok?');
+    const line = lastSystem()[1].text.split('\n').find((l) => l.startsWith('ALWAYS NOT PERMITTED'));
+    expect(line).toBeTruthy();
+    expect(line).not.toMatch(/\beggs?\b/i);
+    expect(lastSystem()[0].text).toContain('Eggs (egg, egg white, yolk');
+  });
+
+  it('"my profile" lists Eggs for an old list, and not for a recent list that left it out', async () => {
+    await setup({ users: [baseUser({ restrictions: ['potato'], restrictions_set_at: OLD })] });
+    await say('my profile');
+    expect(backend.state.sent.find((m) => m.type === 'interactive').body).toContain('• Eggs');
+    await setup({ users: [baseUser({ restrictions: ['potato'] })] });
+    await say('my profile');
+    expect(backend.state.sent.find((m) => m.type === 'interactive').body).not.toContain('Eggs');
+  });
+
+  it('a new user\'s first reply, then eggs on the label, get the "depends on you" treatment (no list = eggs not assumed)', async () => {
+    await setup();
+    await say('is mayonnaise ok?');
+    expect(lastSystem()[1].text).toContain("THIS USER'S LIST: NOT SET YET");
+    expect(lastSystem()[0].text).toMatch(/honey, eggs, any root vegetable/);
+  });
+});
+
 // ───────────────────────────────────────────────────────── typed level words
 
 describe('typed level words on the restrictions path', () => {

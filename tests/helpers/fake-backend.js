@@ -179,10 +179,20 @@ export function makeEnv(overrides = {}) {
 }
 
 export const PHONE = '15125550123';
-export const baseUser = (extra = {}) => ({
-  phone_number: PHONE, community: 'jain', language: 'en', city: 'Austin',
-  strictness: null, restrictions: null, ...extra,
-});
+// A list seeded in a test looks like one saved by the form AFTER eggs became a choice
+// (restrictions_set_at far in the future of the cutoff), so it means exactly what it
+// says. Pass restrictions_set_at yourself to test an OLD list (see restrictions.test.js).
+export const FRESH_LIST_TIME = '2099-01-01T00:00:00.000Z';
+export const baseUser = (extra = {}) => {
+  const user = {
+    phone_number: PHONE, community: 'jain', language: 'en', city: 'Austin',
+    strictness: null, restrictions: null, ...extra,
+  };
+  if (Array.isArray(user.restrictions) && !('restrictions_set_at' in extra)) {
+    user.restrictions_set_at = FRESH_LIST_TIME;
+  }
+  return user;
+};
 export const liveSession = (extra = {}) => ({
   token: 'tok-live', phone_number: PHONE, leased_at: null, completed_at: null,
   created_at: new Date().toISOString(),
