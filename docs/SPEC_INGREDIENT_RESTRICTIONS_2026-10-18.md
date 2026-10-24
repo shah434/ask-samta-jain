@@ -347,14 +347,28 @@ ingredient. It only enforces consistency between header and lines. A code-side
 check against a tagged ingredient list is the sibling's approach (2,000+ lines)
 and is out of scope here.
 
-### 6.6 Strictness ask
+### 6.6 When the "set your list" button is offered (revised 2026-10-23)
 
 For Jain users, `shouldAskStrictness`, the `strictness` pending, the
 `MULTILEVEL` detection and `getStrictnessQuestion` are replaced by
-`shouldOfferForm(...)`: offer the link when the user is unanswered and the
-verdict touches an editable category, capped at 3 lifetime offers (reusing
-`strictness_ask_count` as the counter for now). The offer is a short line plus
-the link; no numbered options. BAPS users keep the old functions unchanged.
+`shouldOfferForm(...)` (`restrictions.js`), for a user who has no list yet:
+
+- **First scan: always.** After a user's first real answer (a food question or a
+  label photo; it must be a verdict, not "send a clearer photo"), whatever the
+  verdict was, including a plain ✅ or a definite ✋.
+- **Later scans:** only when the answer depends on their list (the prompt ends the
+  reply with `PREFS_OFFER:true`, which the system strips). Never after a definite
+  ✋ NOT SAFE, since the always-flagged foods fail for everyone.
+- **At most 10 offers in a life** (`PREFS_OFFER_MAX`; `strictness_ask_count` is the
+  counter). **No minimum gap** between offers; the aim is that people set their list.
+  An offer that could not be sent (no link could be made) is not counted.
+- **A different sentence each time:** ten sentences per language
+  (`offer_1` … `offer_10`, picked by how many offers the user has had), so ten
+  offers do not read as one nag. The button label stays the same.
+- Never during a fasting answer or a bare greeting.
+
+BAPS users keep the old numbered question and its cap of 3
+(`STRICTNESS_ASK_MAX`).
 
 ### 6.7 Unclear-source ingredients: a setting, with a heads-up when off (decided)
 

@@ -12,7 +12,7 @@
 // user.restrictions directly.
 // ============================================
 
-import { THRESHOLD, MEMBERS, LEVELS, ORDINAL, isValidLevel, parseStrictnessInput, STRICTNESS_ASK_MAX } from './strictness.js';
+import { THRESHOLD, MEMBERS, LEVELS, ORDINAL, isValidLevel, parseStrictnessInput } from './strictness.js';
 
 // Always enforced for everyone. Never stored on the user, never a checkbox.
 export const LOCKED = ['meat_fish', 'animal_derived', 'eggs', 'alcohol'];
@@ -248,23 +248,31 @@ export function prefsEnabledFor(env, phoneHash) {
   return false;
 }
 
+// How many times, in a user's whole life, we may offer the "set your list"
+// button. Each offer uses a different sentence (prefs-strings.js offerText), so
+// ten offers do not read as the same nag ten times. Separate from
+// STRICTNESS_ASK_MAX (3), which still governs BAPS's old numbered question.
+export const PREFS_OFFER_MAX = 10;
+
 // The new-user offer: append the "set your list" button to this reply?
-// The prompt tells Claude to end with PREFS_OFFER:true only when it wrote a ⚠️
-// "not everyone avoids this" line for a user whose list is not set. We still
-// check everything else ourselves: never after a definitive NOT SAFE (the
-// always-flagged foods fail for everyone, so their list is irrelevant), never
-// during a fasting answer or a bare greeting, and at most STRICTNESS_ASK_MAX
-// times in a user's life (the existing strictness_ask_count is reused as the
-// counter), so nobody is nagged.
-export function shouldOfferForm({ answered, offerMarker, isAlwaysBanned = false, askCount = 0, isFasting = false, isGreeting = false }) {
-  return (
-    !answered &&
-    !!offerMarker &&
-    !isAlwaysBanned &&
-    askCount < STRICTNESS_ASK_MAX &&
-    !isFasting &&
-    !isGreeting
-  );
+// For a user with no list, and never more than PREFS_OFFER_MAX times:
+//   - FIRST scan (no offer yet): always, whatever the verdict was (even a plain
+//     ✅ or a definite ✋), so every new user hears about the list straight away.
+//     It must be a real verdict, not "send a clearer photo".
+//   - LATER scans: only when the answer depends on their list. The prompt tells
+//     Claude to end with PREFS_OFFER:true only when it wrote a ⚠️ "not everyone
+//     avoids this" line. After a definite ✋ NOT SAFE (the always-flagged foods
+//     fail for everyone) the list changes nothing, so no offer.
+//   - Never during a fasting answer or a bare greeting.
+// There is no minimum gap between offers: the aim is that people set it.
+// `askCount` is users.strictness_ask_count, the lifetime offer counter.
+export function shouldOfferForm({
+  answered, offerMarker, isVerdict = false, isAlwaysBanned = false,
+  askCount = 0, isFasting = false, isGreeting = false,
+}) {
+  if (answered || isFasting || isGreeting || askCount >= PREFS_OFFER_MAX) return false;
+  if (askCount === 0) return !!isVerdict;      // first scan: always
+  return !!offerMarker && !isAlwaysBanned;     // later: only when it depends on the list
 }
 
 // Are the form routes and the new profile columns in play at all? True for

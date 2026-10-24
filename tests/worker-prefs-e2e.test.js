@@ -11,6 +11,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import worker from '../worker.js';
 import { makeBackend, makeEnv, baseUser, PHONE } from './helpers/fake-backend.js';
 import { hashPhone } from '../src/utils.js';
+import { offerText } from '../src/prefs-strings.js';
 
 const OTHER = '15125559999';
 let backend;
@@ -137,28 +138,119 @@ describe('the new-user button', () => {
     expect(userOf().strictness_ask_count).toBe(1);
   });
 
-  it('is offered at most 3 times, and reuses the same link', async () => {
+  it('is offered at most 10 times in a life, always reusing the same link', async () => {
     await setup();
-    for (let i = 0; i < 5; i++) { claudeSaid(NEW_USER_REPLY); await say('is potato ok?'); }
-    expect(backend.state.sent.filter((m) => m.type === 'interactive')).toHaveLength(3);
+    for (let i = 0; i < 13; i++) { claudeSaid(NEW_USER_REPLY); await say('is potato ok?'); }
+    expect(backend.state.sent.filter((m) => m.type === 'interactive')).toHaveLength(10);
     expect(backend.state.prefs_sessions).toHaveLength(1); // one live link, reused
-    expect(userOf().strictness_ask_count).toBe(3);
+    expect(userOf().strictness_ask_count).toBe(10);
   });
 
-  it('never after a definitive NOT SAFE, even if Claude wrongly writes the marker', async () => {
+  it('every one of the 10 offers uses a DIFFERENT sentence, in order', async () => {
     await setup();
+    for (let i = 0; i < 12; i++) { claudeSaid(NEW_USER_REPLY); await say('is potato ok?'); }
+    const bodies = backend.state.sent.filter((m) => m.type === 'interactive').map((m) => m.body);
+    expect(bodies).toHaveLength(10);
+    expect(new Set(bodies).size).toBe(10);
+    for (let i = 0; i < 10; i++) expect(bodies[i]).toBe(offerText('en', i));
+    expect(bodies[0]).toContain('remember it for every check');
+    expect(bodies[9]).toContain('Last gentle reminder');
+  });
+
+  it('the offer sentences vary in Hindi and Gujarati too', async () => {
+    for (const language of ['hi', 'gu']) {
+      await setup({ users: [baseUser({ language })] });
+      for (let i = 0; i < 4; i++) { claudeSaid(NEW_USER_REPLY); await say('is potato ok?'); }
+      const bodies = backend.state.sent.filter((m) => m.type === 'interactive').map((m) => m.body);
+      expect(new Set(bodies).size, language).toBe(4);
+      expect(bodies[0], language).toBe(offerText(language, 0));
+    }
+  });
+
+  it('FIRST scan: always offered, even when the answer is a plain ✅ that does not depend on the list', async () => {
+    await setup();
+    claudeSaid('✅ SAFE — paneer is fine');
+    await say('is paneer ok?');
+    const buttons = backend.state.sent.filter((m) => m.type === 'interactive');
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].body).toBe(offerText('en', 0));
+    expect(userOf().strictness_ask_count).toBe(1);
+  });
+
+  it('FIRST scan: also offered after a definite ✋ NOT SAFE', async () => {
+    await setup();
+    claudeSaid('✋ NOT SAFE — gelatin is never permitted');
+    await say('is gelatin ok?');
+    expect(backend.state.sent.filter((m) => m.type === 'interactive')).toHaveLength(1);
+  });
+
+  it('FIRST scan: a non-answer ("I cannot read this") is not a scan, so no offer and nothing is counted', async () => {
+    await setup();
+    claudeSaid('I cannot read this clearly enough to give you a reliable answer.');
+    await say('is paneer ok?');
+    expect(backend.state.sent.some((m) => m.type === 'interactive')).toBe(false);
+    expect(userOf().strictness_ask_count ?? 0).toBe(0);
+    // the next real answer is then the first scan
+    claudeSaid('✅ SAFE — paneer is fine');
+    await say('is paneer ok?');
+    expect(backend.state.sent.filter((m) => m.type === 'interactive')).toHaveLength(1);
+  });
+
+  it('LATER scans: no offer when the answer does not depend on the list (no marker)', async () => {
+    await setup();
+    claudeSaid('✅ SAFE — paneer is fine');
+    await say('is paneer ok?');                       // first scan: offered
+    claudeSaid('✅ SAFE — rice is fine');
+    await say('is rice ok?');                         // second: nothing to ask
+    claudeSaid('✅ SAFE — dal is fine');
+    await say('is dal ok?');
+    expect(backend.state.sent.filter((m) => m.type === 'interactive')).toHaveLength(1);
+    expect(userOf().strictness_ask_count).toBe(1);
+  });
+
+  it('LATER scans: offered when the answer depends on the list, with the next sentence', async () => {
+    await setup();
+    claudeSaid('✅ SAFE — paneer is fine');
+    await say('is paneer ok?');                       // 1st offer
+    claudeSaid(NEW_USER_REPLY);
+    await say('is potato ok?');                       // 2nd offer
+    const bodies = backend.state.sent.filter((m) => m.type === 'interactive').map((m) => m.body);
+    expect(bodies).toEqual([offerText('en', 0), offerText('en', 1)]);
+  });
+
+  it('LATER scans: never after a definite ✋ NOT SAFE, even if Claude wrongly writes the marker', async () => {
+    await setup({ users: [baseUser({ strictness_ask_count: 1 })] });
     claudeSaid('✋ NOT SAFE — gelatin is never permitted\nPREFS_OFFER:true');
     await say('is gelatin ok?');
     expect(backend.state.sent.some((m) => m.type === 'interactive')).toBe(false);
     expect(texts().join('\n')).not.toMatch(/PREFS_OFFER/);
+    expect(userOf().strictness_ask_count).toBe(1);
+  });
+
+  it('there is no minimum gap: offers can come on back-to-back scans', async () => {
+    await setup();
+    for (let i = 0; i < 3; i++) { claudeSaid(NEW_USER_REPLY); await say('is potato ok?'); }
+    expect(backend.state.sent.filter((m) => m.type === 'interactive')).toHaveLength(3);
+  });
+
+  it('a fasting answer and a bare greeting never trigger an offer, and are not counted', async () => {
+    await setup();
+    await say('hi');
+    claudeSaid('Ayambil means …');
+    await say('what is ayambil?');
+    expect(backend.state.sent.some((m) => m.type === 'interactive')).toBe(false);
     expect(userOf().strictness_ask_count ?? 0).toBe(0);
   });
 
-  it('never without the marker (safe at every list)', async () => {
+  it('a failed offer (no link could be made) is not counted against the 10', async () => {
     await setup();
+    const real = backend.fetchMock.getMockImplementation();
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => (String(url).includes('/prefs_sessions')
+      ? new Response('{"message":"no such table"}', { status: 404 }) : real(url, init))));
     claudeSaid('✅ SAFE — paneer is fine');
     await say('is paneer ok?');
     expect(backend.state.sent.some((m) => m.type === 'interactive')).toBe(false);
+    expect(userOf().strictness_ask_count ?? 0).toBe(0);
   });
 
   it('never for a user who already has a list, even with a stray marker', async () => {
@@ -176,6 +268,7 @@ describe('the new-user button', () => {
     claudeSaid(NEW_USER_REPLY);
     await say('is potato ok?');
     expect(texts()).toEqual(['⚠️ UNCERTAIN — potato: not everyone avoids this']);
+    expect(userOf().strictness_ask_count ?? 0).toBe(0);
   });
 
   it('falls back to the link as plain text when WhatsApp refuses the button message', async () => {
@@ -194,6 +287,7 @@ describe('the new-user button', () => {
     await say('is potato ok?');
     const button = backend.state.sent.find((m) => m.type === 'interactive');
     expect(button.button).toBe('મારી યાદી બનાવો');
+    expect(button.body).toBe(offerText('gu', 0));
     expect(button.body).toContain('🙏🏾');
   });
 

@@ -13,7 +13,7 @@ import { shouldAskStrictness } from './strictness.js';
 import { applyVerdictGuards } from './verdict-guards.js';
 import { usesRestrictions, effectiveRestrictions, shouldOfferForm } from './restrictions.js';
 import { sendPrefsButton } from './prefs-offer.js';
-import { normalizeLang, t } from './prefs-strings.js';
+import { normalizeLang, offerText } from './prefs-strings.js';
 
 const TITHI_CLAIM_PATTERNS = [
   /\btoday\s+is\s+(a\s+)?(?:beej|bij|chaturdashi|chaumasi|paryushan(?:a)?|ekadashi|atthai|attham|chhath|punam|ashtami|nom|amavasya|purnima|fast day|tithi)\b/i,
@@ -256,25 +256,30 @@ export async function handleRebuildFood(phone, text, user, intent, env, context)
   );
   await sendMessage(phone, tithiFact + cleanResponse + footer, env);
 
-  // -- New-user offer (restrictions path) --------------------------------------
-  // After the verdict, one button to set their list: only for a user with no list
-  // yet, only when the reply was list-dependent, never after a definitive NOT SAFE,
-  // and at most STRICTNESS_ASK_MAX times in their life. If no link can be made,
-  // nothing is sent (a "tap below" with nothing below is a dead end).
+  // -- "Set your list" offer (restrictions path) --------------------------------
+  // After the verdict, one button to set their list, for a user with no list yet:
+  // always after their FIRST scan, then whenever the answer depends on their list,
+  // up to PREFS_OFFER_MAX times in their life (shouldOfferForm has the full rule).
+  // Each offer uses a different sentence (offerText), so it does not read as the
+  // same nag. If no link can be made, nothing is sent and the offer is not counted
+  // (a "tap below" with nothing below is a dead end).
   if (restrictionsOn && shouldOfferForm({
     answered: effectiveRestrictions(user).answered,
     offerMarker,
+    isVerdict,
     isAlwaysBanned: responseIsAlwaysBanned,
     askCount,
     isFasting: intent.prompt_blocks.includes('fasting'),
     isGreeting: isLikelyGreeting(text),
   })) {
-    await updateUser(phone, { strictness_ask_count: askCount + 1 }, env);
-    await sendPrefsButton(phone, user, env, ctx, {
-      bodyText: t(normalizeLang(user.language), 'offer_body'),
+    const sentAs = await sendPrefsButton(phone, user, env, ctx, {
+      bodyText: offerText(normalizeLang(user.language), askCount),
       buttonKey: 'offer_button',
       noLinkText: null,
     });
+    if (sentAs !== 'none') {
+      await updateUser(phone, { strictness_ask_count: askCount + 1 }, env);
+    }
   }
 
   // -- Food follow-up pending ------------------------------------------------

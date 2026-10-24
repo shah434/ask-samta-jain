@@ -138,7 +138,18 @@ export const STR = {
     warn_milk_with_pulses: 'Flag milk mixed with pulses',
     hint_milk_with_pulses: "I'll mention it when it matters",
     // ── WhatsApp ──
-    offer_body: "Tell me what you avoid and I'll remember it for every check 🙏🏾",
+    // Ten different sentences, one per offer, so the user never reads the same one
+    // twice (offerText picks by how many offers they have had).
+    offer_1: "Tell me what you avoid and I'll remember it for every check 🙏🏾",
+    offer_2: "Want straighter answers? Set what you avoid once and I'll use it every time.",
+    offer_3: "A quick list of what you avoid, and I'll stop guessing 🙏🏾",
+    offer_4: "Some foods depend on your family's rules. Tell me yours and I'll check against them.",
+    offer_5: "It takes about a minute: choose what you avoid, and every label check gets personal.",
+    offer_6: "I can only be exact if I know what you avoid. Set it here whenever you like.",
+    offer_7: "Onion, garlic, roots, honey: tell me which ones you skip, and I'll flag only those.",
+    offer_8: "Make my answers fit you: pick what you avoid, just once.",
+    offer_9: "Still getting the general answer? Your own list makes every check sharper 🙏🏾",
+    offer_10: "Last gentle reminder from me: set what you avoid and I'll keep it for you.",
     offer_button: 'Set my list',
     change_body: 'Tap below to change what I flag for you.',
     change_button: 'Change my list',
@@ -225,7 +236,16 @@ export const STR = {
     hint_eating_after_sunset: 'ज़रूरत पड़ने पर बताया जाएगा',
     warn_milk_with_pulses: 'दूध के साथ दाल (द्विदल) पर चेतावनी दें',
     hint_milk_with_pulses: 'ज़रूरत पड़ने पर बताया जाएगा',
-    offer_body: 'आप क्या नहीं खाते, यह बता दें। फिर हर जाँच में इसका ध्यान रखा जाएगा 🙏🏾',
+    offer_1: 'आप क्या नहीं खाते, यह बता दें। फिर हर जाँच में इसका ध्यान रखा जाएगा 🙏🏾',
+    offer_2: 'सीधा जवाब चाहिए? एक बार बता दें कि आप क्या नहीं खाते, फिर हर बार वही इस्तेमाल होगा।',
+    offer_3: 'आप जो नहीं खाते उनकी छोटी-सी सूची बना दें, फिर अंदाज़ा लगाने की ज़रूरत नहीं रहेगी 🙏🏾',
+    offer_4: 'कुछ चीज़ें आपके परिवार के नियमों पर निर्भर करती हैं। अपने नियम बता दें, जाँच उन्हीं के अनुसार होगी।',
+    offer_5: 'बस एक मिनट लगेगा: चुनें कि आप क्या नहीं खाते, फिर हर लेबल की जाँच आपके अनुसार होगी।',
+    offer_6: 'सटीक जवाब तभी मिल सकता है जब पता हो कि आप क्या नहीं खाते। जब मन हो, यहाँ बता दें।',
+    offer_7: 'प्याज़, लहसुन, कंद-मूल, शहद: जो आप छोड़ते हैं वही बता दें, केवल उन्हीं पर चेतावनी मिलेगी।',
+    offer_8: 'जवाब आपके अनुसार बनाएँ: एक बार चुन लें कि आप क्या नहीं खाते।',
+    offer_9: 'अभी सामान्य जवाब मिल रहे हैं। अपनी सूची बनाने पर हर जाँच और सटीक होगी 🙏🏾',
+    offer_10: 'आख़िरी हल्की याद: अपनी सूची बना दें, फिर वह आपके लिए सहेजी रहेगी।',
     offer_button: 'मेरी सूची बनाएँ',
     change_body: 'जो चिह्नित होना चाहिए उसे बदलने के लिए नीचे दबाएँ।',
     change_button: 'सूची बदलें',
@@ -312,7 +332,16 @@ export const STR = {
     hint_eating_after_sunset: 'જરૂર પડે ત્યારે જણાવવામાં આવશે',
     warn_milk_with_pulses: 'દૂધ સાથે કઠોળ (દ્વિદળ) વિશે ચેતવણી આપો',
     hint_milk_with_pulses: 'જરૂર પડે ત્યારે જણાવવામાં આવશે',
-    offer_body: 'તમે શું ખાતા નથી તે જણાવો. પછી દરેક તપાસમાં તેનું ધ્યાન રખાશે 🙏🏾',
+    offer_1: 'તમે શું ખાતા નથી તે જણાવો. પછી દરેક તપાસમાં તેનું ધ્યાન રખાશે 🙏🏾',
+    offer_2: 'સીધો જવાબ જોઈએ છે? એક વાર જણાવો કે તમે શું ખાતા નથી, પછી દર વખતે એ જ વપરાશે.',
+    offer_3: 'તમે જે ખાતા નથી તેની નાની યાદી બનાવો, પછી અંદાજ લગાવવાની જરૂર નહીં રહે 🙏🏾',
+    offer_4: 'કેટલીક વસ્તુઓ તમારા પરિવારના નિયમો પર આધાર રાખે છે. તમારા નિયમો જણાવો, તપાસ તે મુજબ થશે.',
+    offer_5: 'ફક્ત એક મિનિટ લાગશે: પસંદ કરો કે તમે શું ખાતા નથી, પછી દરેક લેબલની તપાસ તમારા મુજબ થશે.',
+    offer_6: 'ચોક્કસ જવાબ ત્યારે જ મળે જ્યારે ખબર હોય કે તમે શું ખાતા નથી. જ્યારે મન થાય ત્યારે અહીં જણાવો.',
+    offer_7: 'ડુંગળી, લસણ, કંદમૂળ, મધ: જે તમે છોડો છો તે જ જણાવો, ફક્ત તેના પર ચેતવણી મળશે.',
+    offer_8: 'જવાબ તમારા મુજબ બનાવો: એક વાર પસંદ કરી લો કે તમે શું ખાતા નથી.',
+    offer_9: 'હમણાં સામાન્ય જવાબ મળે છે. તમારી યાદી બનાવશો તો દરેક તપાસ વધુ ચોક્કસ બનશે 🙏🏾',
+    offer_10: 'છેલ્લું હળવું સ્મરણ: તમારી યાદી બનાવી દો, પછી તે તમારા માટે સચવાયેલી રહેશે.',
     offer_button: 'મારી યાદી બનાવો',
     change_body: 'જે ચિહ્નિત થવું જોઈએ તે બદલવા નીચે દબાવો.',
     change_button: 'યાદી બદલો',
@@ -352,6 +381,17 @@ export function t(lang, key, vars) {
     for (const [k, v] of Object.entries(vars)) s = s.split(`{${k}}`).join(String(v));
   }
   return s;
+}
+
+// How many different offer sentences exist (offer_1 … offer_N in every language).
+export const OFFER_VARIANTS = 10;
+
+// The sentence for the user's next "set your list" offer. `askCount` is how many
+// offers they have already had (0 for the first), so each offer reads
+// differently: 0 → offer_1, 1 → offer_2 … 9 → offer_10, then it wraps round.
+export function offerText(lang, askCount) {
+  const n = Number.isInteger(askCount) && askCount >= 0 ? askCount : 0;
+  return t(lang, `offer_${(n % OFFER_VARIANTS) + 1}`);
 }
 
 // A food or warning name for messages ("Onion & garlic").

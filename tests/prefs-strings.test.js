@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   STR, LANGS, LANG_NAMES, t, label, pageLabel, formatList, normalizeLang,
-  EN_NAME, EXAMPLES, buildPageI18n,
+  EN_NAME, EXAMPLES, buildPageI18n, offerText, OFFER_VARIANTS,
 } from '../src/prefs-strings.js';
 import { buildConfirmationText } from '../src/prefs-messages.js';
 import { EDITABLE, FOOD_KEYS, WARNING_KEYS, ROOT_KEYS, effectiveRestrictions } from '../src/restrictions.js';
@@ -277,5 +277,50 @@ describe('"newly flagged" in the confirmation', () => {
     const after = sets(['potato']);
     expect(buildConfirmationText({ lang: 'hi', before, after })).toContain('नया चिह्नित: आलू।');
     expect(buildConfirmationText({ lang: 'gu', before, after })).toContain('નવું ચિહ્નિત: બટાકા.');
+  });
+});
+
+describe('the offer sentences (a different one for each offer)', () => {
+  it('there are 10 of them, as many as the cap allows', () => {
+    expect(OFFER_VARIANTS).toBe(10);
+  });
+
+  for (const lang of LANGS) {
+    it(`${lang}: all 10 are different, non-empty, and fit a WhatsApp message body`, () => {
+      const all = Array.from({ length: 10 }, (_, i) => offerText(lang, i));
+      expect(new Set(all).size).toBe(10);
+      for (const s of all) {
+        expect(s.trim().length).toBeGreaterThan(0);
+        expect(s.length).toBeLessThan(300);
+        expect(s).not.toMatch(/undefined|[<>{}]/);
+      }
+    });
+
+    it(`${lang}: offer N is the Nth sentence, and the 11th wraps round to the 1st`, () => {
+      expect(offerText(lang, 0)).toBe(STR[lang].offer_1);
+      expect(offerText(lang, 9)).toBe(STR[lang].offer_10);
+      expect(offerText(lang, 10)).toBe(offerText(lang, 0));
+      expect(offerText(lang, 13)).toBe(offerText(lang, 3));
+    });
+  }
+
+  it('a bad count falls back to the first sentence', () => {
+    for (const bad of [undefined, null, -1, 1.5, NaN, 'x']) expect(offerText('en', bad)).toBe(STR.en.offer_1);
+  });
+
+  it('an unknown language falls back to English', () => {
+    expect(offerText('fr', 2)).toBe(STR.en.offer_3);
+  });
+
+  it('English offers never name the old levels', () => {
+    for (let i = 0; i < 10; i++) expect(offerText('en', i)).not.toMatch(/\bstrict\b|\bmoderate\b|\bflexible\b|\blevels?\b/i);
+  });
+
+  it('the first sentence is the original one, so nothing changes for a first-time user\'s wording', () => {
+    expect(offerText('en', 0)).toBe("Tell me what you avoid and I'll remember it for every check 🙏🏾");
+  });
+
+  it('the old single "offer_body" key is gone from every language', () => {
+    for (const lang of LANGS) expect(STR[lang].offer_body).toBeUndefined();
   });
 });

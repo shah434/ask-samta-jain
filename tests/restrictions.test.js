@@ -8,6 +8,7 @@ import {
   LOCKED, EDITABLE, FOOD_KEYS, WARNING_KEYS, ROOT_KEYS, LEGACY_KEYS, ALL_ROOTS, LEVEL_DEPENDENT_FOODS,
   isEditable, expandLegacyKeys, collapseRoots, LEVEL_PRESET_THRESHOLD, deriveFromLevel,
   effectiveRestrictions, fallbackLevel, prefsEnabledFor, usesRestrictions,
+  shouldOfferForm, PREFS_OFFER_MAX,
 } from '../src/restrictions.js';
 import { THRESHOLD, MEMBERS, LEVELS, ORDINAL } from '../src/strictness.js';
 
@@ -436,5 +437,55 @@ describe('usesRestrictions', () => {
     expect(usesRestrictions({ community: 'jain' }, 'true')).toBe(false);
     expect(usesRestrictions({ community: 'jain' }, 1)).toBe(false);
     expect(usesRestrictions({ community: 'jain' }, undefined)).toBe(false);
+  });
+});
+
+describe('shouldOfferForm — when the "set your list" button is offered', () => {
+  const base = { answered: false, offerMarker: false, isVerdict: true, isAlwaysBanned: false, askCount: 0, isFasting: false, isGreeting: false };
+
+  it('the cap is 10 offers in a life (BAPS\'s old numbered question keeps its own cap of 3)', () => {
+    expect(PREFS_OFFER_MAX).toBe(10);
+  });
+
+  it('FIRST scan: offered for any verdict, with or without the marker, even after a definite ✋', () => {
+    expect(shouldOfferForm({ ...base })).toBe(true);
+    expect(shouldOfferForm({ ...base, offerMarker: true })).toBe(true);
+    expect(shouldOfferForm({ ...base, isAlwaysBanned: true })).toBe(true);
+  });
+
+  it('FIRST scan: not offered for something that is not a verdict', () => {
+    expect(shouldOfferForm({ ...base, isVerdict: false })).toBe(false);
+    expect(shouldOfferForm({ answered: false, askCount: 0 })).toBe(false); // isVerdict defaults to false
+  });
+
+  it('LATER scans: only when the marker says the answer depends on the list', () => {
+    for (const askCount of [1, 2, 5, 9]) {
+      expect(shouldOfferForm({ ...base, askCount }), `count ${askCount}, no marker`).toBe(false);
+      expect(shouldOfferForm({ ...base, askCount, offerMarker: true }), `count ${askCount}, marker`).toBe(true);
+    }
+  });
+
+  it('LATER scans: never after a definite ✋ NOT SAFE', () => {
+    expect(shouldOfferForm({ ...base, askCount: 3, offerMarker: true, isAlwaysBanned: true })).toBe(false);
+  });
+
+  it('stops after the 10th offer, however the answer reads', () => {
+    expect(shouldOfferForm({ ...base, askCount: PREFS_OFFER_MAX - 1, offerMarker: true })).toBe(true);
+    expect(shouldOfferForm({ ...base, askCount: PREFS_OFFER_MAX, offerMarker: true })).toBe(false);
+    expect(shouldOfferForm({ ...base, askCount: PREFS_OFFER_MAX + 20, offerMarker: true })).toBe(false);
+  });
+
+  it('never for a user who has a list, a fasting answer, or a bare greeting — on any scan', () => {
+    for (const askCount of [0, 1, 4]) {
+      expect(shouldOfferForm({ ...base, askCount, offerMarker: true, answered: true })).toBe(false);
+      expect(shouldOfferForm({ ...base, askCount, offerMarker: true, isFasting: true })).toBe(false);
+      expect(shouldOfferForm({ ...base, askCount, offerMarker: true, isGreeting: true })).toBe(false);
+    }
+  });
+
+  it('there is no minimum gap between offers (only the count matters)', () => {
+    // the rule takes no time input at all
+    expect(shouldOfferForm.length).toBe(1);
+    expect(Object.keys(base)).not.toContain('lastOfferAt');
   });
 });
