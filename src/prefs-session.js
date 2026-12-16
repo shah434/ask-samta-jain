@@ -55,6 +55,17 @@ export function sessionIsLive(row) {
   return true;
 }
 
+// Was this unused link closed before its 12 hours were up? Only expireOpenSessions
+// does that, when the list was changed in chat, so the page can say why.
+// (5 minutes of slack: created_at is the database's clock, expires_at is ours.)
+export function sessionClosedEarly(row) {
+  if (!row || row.completed_at || sessionIsLive(row)) return false;
+  const created = Date.parse(row.created_at);
+  const expires = Date.parse(row.expires_at);
+  if (Number.isNaN(created) || Number.isNaN(expires) || expires < created) return false;
+  return expires - created < SESSION_TTL_MS - 5 * 60 * 1000;
+}
+
 // The live, unused link for this phone if there is one, else a new one.
 // Returns the token, or null if Supabase could not create one.
 export async function createOrReuseSession(phone, env) {
@@ -207,6 +218,23 @@ export async function deleteSessionsForPhone(phone, env) {
     return res.ok;
   } catch (err) {
     console.log(`[prefs-session] delete_for_phone_error err=${err.message}`);
+    return false;
+  }
+}
+
+// Close every link this phone has open. Called after the list is changed in chat: the
+// form posts the WHOLE list, so a page opened before the change would undo it on Save.
+export async function expireOpenSessions(phone, env) {
+  const nowIso = new Date().toISOString();
+  try {
+    const res = await fetch(
+      `${TABLE(env)}?phone_number=eq.${enc(phone)}&completed_at=is.null&expires_at=gt.${enc(nowIso)}`,
+      { method: 'PATCH', headers: HEADERS(env), body: JSON.stringify({ expires_at: nowIso }) }
+    );
+    if (!res.ok) console.log(`[prefs-session] expire_open_error status=${res.status}`);
+    return res.ok;
+  } catch (err) {
+    console.log(`[prefs-session] expire_open_error err=${err.message}`);
     return false;
   }
 }

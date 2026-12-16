@@ -18,14 +18,16 @@
 // ============================================
 
 import {
-  lookupSession, sessionIsLive, leaseSession, releaseSession, commitSession,
+  lookupSession, sessionIsLive, sessionClosedEarly, leaseSession, releaseSession, commitSession,
 } from './prefs-session.js';
-import { getUser, fetchProfile, updateUserVerified, PROFILE_SELECT_FIELDS } from './database.js';
+import { fetchPendingAction } from './database.js';
+import { loadFreshUser, saveRestrictionList } from './prefs-save.js';
+import { readPending, isListPending } from './pending.js';
 import { sendMessage } from './whatsapp.js';
 import { logEvent } from './events.js';
 import {
-  effectiveRestrictions, EDITABLE, fallbackLevel, prefsRoutesEnabled, expandLegacyKeys, collapseRoots,
-  EGGS_OPTION_SINCE_MS,
+  effectiveRestrictions, EDITABLE, prefsRoutesEnabled, expandLegacyKeys, collapseRoots,
+  chatEditEnabledFor,
 } from './restrictions.js';
 import { renderPrefsPage, renderDeadPage, waLinkFor } from './prefs-page.js';
 import { buildConfirmationText } from './prefs-messages.js';
@@ -71,22 +73,6 @@ function isBaps(user) {
   return (user?.community || 'jain') === 'baps';
 }
 
-// Profile fields fresh from Supabase, same reconciliation worker.js does on
-// every message: the KV copy can be up to 60s stale and this page edits the
-// profile. null when the account is gone.
-async function loadFreshUser(phone, env) {
-  const user = await getUser(phone, env);
-  if (!user) return null;
-  const fresh = await fetchProfile(phone, env);
-  if (fresh && fresh.exists === false) return null;
-  if (fresh && fresh.exists) {
-    for (const f of PROFILE_SELECT_FIELDS) {
-      if (fresh[f] !== undefined) user[f] = fresh[f];
-    }
-  }
-  return user;
-}
-
 function sameOrigin(req) {
   const origin = req.headers.get('Origin');
   if (!origin) return false; // fail closed: a real browser POST always sends one
@@ -97,17 +83,6 @@ function sameOrigin(req) {
   }
 }
 
-const sortedKey = (arr) => JSON.stringify([...arr].sort());
-
-// Did Supabase really store what we sent?
-function writeMatches(row, fields) {
-  if (!row || !Array.isArray(row.restrictions)) return false;
-  if (sortedKey(row.restrictions) !== sortedKey(fields.restrictions)) return false;
-  if (row.language !== fields.language) return false;
-  if (row.strictness !== fields.strictness) return false;
-  return true;
-}
-
 // GET /prefs?token=… — look the token up and serve the page. A GET never
 // changes session state, so a link-preview bot fetching it cannot use it up.
 export async function handlePrefsPage(req, env, ctx) {
@@ -116,9 +91,9 @@ export async function handlePrefsPage(req, env, ctx) {
   const waLink = waLinkFor(env);
   const token = new URL(req.url).searchParams.get('token');
   const row = await lookupSession(token, env); // always runs, whatever the token looks like
-  if (!sessionIsLive(row)) return htmlResponse(renderDeadPage({ waLink }));
+  if (!sessionIsLive(row)) return htmlResponse(renderDeadPage({ waLink, listChanged: sessionClosedEarly(row) }));
 
-  const user = await loadFreshUser(row.phone_number, env);
+  const user = (await loadFreshUser(row.phone_number, env))?.user;
   if (!user || isBaps(user)) return htmlResponse(renderDeadPage({ waLink }));
 
   // WhatsApp fetches links to build a preview; that is not a person opening it.
@@ -170,10 +145,12 @@ export async function handlePrefsApi(req, env, ctx) {
   const pageVersion = Number(body.v) >= 2 ? 2 : 1;
 
   const row = await lookupSession(body.token, env);
-  if (!sessionIsLive(row)) return jsonResponse({ ok: false, reason: 'expired' }, 410);
+  if (!sessionIsLive(row)) {
+    return jsonResponse({ ok: false, reason: sessionClosedEarly(row) ? 'list_changed' : 'expired' }, 410);
+  }
 
   const phone = row.phone_number;
-  const user = await loadFreshUser(phone, env);
+  const user = (await loadFreshUser(phone, env))?.user;
   if (!user || isBaps(user)) return jsonResponse({ ok: false, reason: 'expired' }, 410);
 
   const lang = LANGS.includes(body.lang) ? body.lang : normalizeLang(user.language);
@@ -197,19 +174,14 @@ export async function handlePrefsApi(req, env, ctx) {
   const leased = await leaseSession(body.token, env);
   if (!leased) return jsonResponse({ ok: false, reason: 'expired' }, 410);
 
-  const fields = {
-    restrictions,
-    // Never earlier than the moment eggs became a choice: a list saved in the first
-    // minute after the deploy is a real decision, not an old list (restrictions.js).
-    restrictions_set_at: new Date(Math.max(Date.now(), EGGS_OPTION_SINCE_MS)).toISOString(),
-    // Rollback safety net only: the loosest level that is at least as strict as
-    // this list. Never shown, and never read while the feature is on.
-    strictness: fallbackLevel(restrictions),
-    language: lang,
-  };
+  // A Yes/No (or undo) still waiting in the chat was about the OLD list. The user has
+  // just reviewed the whole thing, so retire it. A city or fasting question stays.
+  const extra = { language: lang };
+  const waiting = await fetchPendingAction(phone, env); // the cached copy can lag
+  if (isListPending(readPending(waiting?.pending_action))) extra.pending_action = null;
 
-  const result = await updateUserVerified(phone, fields, env);
-  if (!result.ok || !writeMatches(result.row, fields)) {
+  const { ok, fields } = await saveRestrictionList(phone, restrictions, extra, env);
+  if (!ok) {
     await releaseSession(body.token, env); // the link works again
     console.log(`[prefs-route] write_not_verified phone=${await hashPhone(phone)}`);
     return jsonResponse({ ok: false, reason: 'write_failed' }, 500);
@@ -233,6 +205,7 @@ export async function handlePrefsApi(req, env, ctx) {
     lang,
     before: before.answered ? before : null,
     after,
+    chatEdit: chatEditEnabledFor(env, await hashPhone(phone)),
   });
   let messageSent = false;
   try {

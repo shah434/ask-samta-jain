@@ -81,6 +81,38 @@ export async function sendCtaUrl(to, bodyText, displayText, url, env, fallback) 
   return true;
 }
 
+// A message with up to three quick-reply buttons: buttons = [{ id, title }]. A tap comes
+// back to the webhook as an `interactive` message carrying the id. Titles are capped at
+// 20 characters by WhatsApp. Same contract as sendCtaUrl: true if accepted, else
+// fallback() runs and the answer is false.
+export async function sendReplyButtons(to, bodyText, buttons, env, fallback) {
+  let status = 'network';
+  try {
+    const res = await fetch(`${WA_BASE}/${env.PHONE_NUMBER_ID}/messages`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env.WHATSAPP_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        to,
+        type: 'interactive',
+        interactive: {
+          type: 'button',
+          body: { text: bodyText },
+          action: {
+            buttons: buttons.slice(0, 3).map(({ id, title }) => ({ type: 'reply', reply: { id, title: title.slice(0, 20) } })),
+          },
+        },
+      }),
+    });
+    if (res.ok) return true;
+    status = res.status;
+  } catch { /* falls through to the fallback */ }
+  // No response body or button id here: an id names an ingredient on the user's list.
+  console.log(`[whatsapp] sendReplyButtons_error status=${status} to=${await hashPhone(to)} — falling back`);
+  if (fallback) await fallback();
+  return false;
+}
+
 export async function sendReaction(to, messageId, env) {
   const res = await fetch(
     `${WA_BASE}/${env.PHONE_NUMBER_ID}/messages`,

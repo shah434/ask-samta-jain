@@ -256,7 +256,11 @@ export function fallbackLevel(list) {
 // hashes listed in PREFS_TESTERS, comma-separated), "true" (everyone).
 // Anything else, or absence, means off. Read here and nowhere else.
 export function prefsEnabledFor(env, phoneHash) {
-  const mode = String(env?.PREFS_ENABLED ?? 'false').trim().toLowerCase();
+  return switchOn(env?.PREFS_ENABLED, env, phoneHash);
+}
+
+function switchOn(value, env, phoneHash) {
+  const mode = String(value ?? 'false').trim().toLowerCase();
   if (mode === 'true') return true;
   if (mode === 'testers') {
     if (!phoneHash) return false;
@@ -267,6 +271,17 @@ export function prefsEnabledFor(env, phoneHash) {
     return testers.includes(phoneHash);
   }
   return false;
+}
+
+// PREFS_CHAT_EDIT: may this user take an item off their list by typing in chat?
+// Same three values as PREFS_ENABLED, and the same testers. It needs two more things:
+//   - the list feature itself to be on for this user;
+//   - APP_SECRET. Without it worker.js cannot check that a message really came from
+//     WhatsApp, so anyone could loosen anyone's list by forging "remove onion", "yes".
+export function chatEditEnabledFor(env, phoneHash) {
+  if (!prefsEnabledFor(env, phoneHash)) return false;
+  if (!String(env?.APP_SECRET ?? '').trim()) return false;
+  return switchOn(env?.PREFS_CHAT_EDIT, env, phoneHash);
 }
 
 // How many times, in a user's whole life, we may offer the "set your list"

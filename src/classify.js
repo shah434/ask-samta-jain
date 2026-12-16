@@ -30,6 +30,7 @@
 //    NEVER offtopic. offtopic fires only for genuinely unrelated input.
 // ============================================
 
+import { detectListEdit } from './list-edit.js';
 import { detectFastTerm } from './fasting-match.js';
 import { LEVEL_WORD_PATTERN, parseStrictnessInput } from './strictness.js';
 
@@ -162,7 +163,23 @@ function extractFoodText(text) {
 
 // ── Main ────────────────────────────────────────────────────────────────────
 
+// The intent, plus params.list_edit when the message may be asking to change the user's
+// ingredient list ("remove onion", "I avoid honey now"). It is a NOTE, not a route: the
+// journey and every other param stay as they were, so when nobody acts on it (switch
+// off, item not on the list) the message is answered exactly as if it were not there.
+// worker.js takes it off the intent before anything else sees it.
 export function classify(message, hasImage = false) {
+  const intent = classifyJourney(message, hasImage);
+  // These already have their own meaning: a photo, account deletion, a fast, and the
+  // phrases that show or change the profile.
+  if (hasImage || intent.params.fast_term
+      || ['account', 'pachkhan', 'profile_update'].includes(intent.journey)) return intent;
+  const edit = detectListEdit(message);
+  if (edit) intent.params.list_edit = edit;
+  return intent;
+}
+
+function classifyJourney(message, hasImage = false) {
   const text = (message || '').trim();
   const lower = text.toLowerCase();
 

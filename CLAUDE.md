@@ -60,7 +60,7 @@ See `ARCHITECTURE.md` for the full picture. Key points for day-to-day work:
 
 **Classify → dispatch.** `classify.js` is the only place raw text is read for routing. It returns one structured intent:
 ```js
-{ journey, params: { city_raw?, food_text?, fast_term?, sun_kind?, sun_date?, has_image?, strictness_level?, community?, show_profile?, change_prefs? }, prompt_blocks: [] }
+{ journey, params: { city_raw?, food_text?, fast_term?, sun_kind?, sun_date?, has_image?, strictness_level?, community?, show_profile?, change_prefs?, list_edit? }, prompt_blocks: [] }
 ```
 `worker.js` never re-reads `text` to decide routing — only the intent object.
 
@@ -88,13 +88,19 @@ See `ARCHITECTURE.md` for the full picture. Key points for day-to-day work:
 - Prompt: `prompts.js` holds the level text and `_R` (restrictions) variants built from it by `swapExact` exact-string swaps, which throw at import if the base text changes. Change a rule in both. The per-user list goes in the uncached block (`renderUserLists`).
 - Form: `src/prefs-route.js` (`GET /prefs?token=`, `POST /api/prefs`), one-time links in `src/prefs-session.js` (table `prefs_sessions`, 12h, lease-then-commit), page in `src/prefs-page.js`, text in `src/prefs-strings.js` (English / Hindi / Gujarati). A save also writes `strictness = fallbackLevel(list)` — only a rollback safety net, never read while the feature is on.
 - WhatsApp side: `profile-view.js` ("my profile"), `prefs-offer.js` (`sendPrefsButton` → a tappable button), the "set your list" offer in `rebuild-food.js` (after a user's first scan, then whenever the answer depends on their list — the prompt ends with `PREFS_OFFER:true` and the system strips it — up to `PREFS_OFFER_MAX` = 10 times, a different sentence each time via `offerText`), typed level words get the profile + button and change nothing.
+- **Removing one item in chat** ("remove onion", "I eat garlic now"). Spec: `docs/SPEC_CHAT_REMOVE_INGREDIENT_2026-12-15.md`. Switch: `PREFS_CHAT_EDIT` (`"false"` / `"testers"` / `"true"`, same `PREFS_TESTERS`); it also needs `PREFS_ENABLED` on for the user and `APP_SECRET` set (`chatEditEnabledFor`).
+  - `src/list-edit.js` (pure) decides whether a message is about the list; `classify` attaches the answer as `params.list_edit` **without changing the journey**, and `worker.js` deletes it from the intent for every message before anything can store it. When the handler declines, the message is answered as if the note were not there.
+  - `src/prefs-remove.js` asks with two buttons and removes **one** item, only after a clear Yes to its own question (nonce, 10 minutes). "ok" and 👍 are not a yes. Several items, "clear my list" and adding go to the form. Undo puts the item back.
+  - Its pending answers are read **before** the keyword checks in `worker.js`: "cancel" there means no, and the cancel keyword deletes reminders.
+  - `src/prefs-save.js` is the only writer of `users.restrictions` (form and chat). A removal expires the user's open form links, because the form posts the whole list.
+  - Never log an option key, a button id or a pending record: log `pendingNeedForLog()`.
 - Verdict clean-up lives in `src/verdict-guards.js` (pure; has a level path and a restrictions path).
 
 ## Key Conventions
 
 - All dietary rules and prompt text live in `src/prompts.js` (including the `_R` variants). Edit there; nowhere else. The category list and its labels live in `restrictions.js` and `prefs-strings.js`.
 - Every user-facing string of the preferences feature goes in `src/prefs-strings.js` in all three languages (English is the per-key fallback; tests enforce key parity and the 20-character button limit). The Hindi and Gujarati text is a draft until a native reader approves it.
-- The form saves through `updateUserVerified` (returns `{ ok, row }`), never plain `updateUser`, so "Saved" is only said when it saved. `sendMessage` returns `true`/`false`.
+- The form saves through `saveRestrictionList` (`prefs-save.js`, on top of `updateUserVerified`), never plain `updateUser`, so "Saved" is only said when it saved. `sendMessage` returns `true`/`false`.
 - New columns are only SELECTed once the switch is not `"false"` (`profileSelectFields(env)`), so code can ship before a migration — keep that property. Migrations `004` (users.restrictions) and `005` (prefs_sessions) must exist in the live Supabase project before turning the switch on.
 - One list of profile fields: `PROFILE_SELECT_FIELDS` in `database.js` (used by `fetchProfile`, `updateUser` cache invalidation, `worker.js` and the form route).
 - The `events.strictness_set` column name is historical; for a user on the restrictions path it means "has a list".

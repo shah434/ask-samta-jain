@@ -12,7 +12,7 @@
 // ============================================
 
 import { FOOD_KEYS, WARNING_KEYS, effectiveRestrictions, collapseRoots } from './restrictions.js';
-import { t, label } from './prefs-strings.js';
+import { t, label, removeHint } from './prefs-strings.js';
 
 function formatDate(iso) {
   if (!iso) return null;
@@ -21,7 +21,8 @@ function formatDate(iso) {
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
-export function getProfileViewText(user, lang) {
+// chatEdit: may this user remove items by typing? Then say how, under the list.
+export function getProfileViewText(user, lang, { chatEdit = false } = {}) {
   const r = effectiveRestrictions(user);
   const city = user?.city || t(lang, 'profile_city_unset');
 
@@ -41,6 +42,9 @@ export function getProfileViewText(user, lang) {
   if (warnings.length) {
     parts.push(`${t(lang, 'profile_warn_heading')}\n${warnings.map((k) => `• ${label(lang, k)}`).join('\n')}`);
   }
+
+  const hint = chatEdit ? removeHint(lang, r.foods) : '';
+  if (hint) parts.push(hint);
 
   const tail = [];
   if (r.source === 'form') {

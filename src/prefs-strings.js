@@ -178,6 +178,38 @@ export const STR = {
     conf_warn_on: 'Warnings on: {list}.',
     conf_stopped: 'You stopped flagging: {list}.',
     conf_footer: 'Not right? Reply *change my preferences*.',
+    // ── removing one item in chat (prefs-remove.js) ──
+    dead_heading_changed: "Your list changed in chat.",
+    dead_body_changed: "Get a new link to see the latest.",
+    rm_confirm: "Got it 🙏🏾 Should I treat *{item}* as fine for you from now on?",
+    rm_includes: "This includes {examples}.",
+    rm_confirm_member: "{member} comes under *{item}* on your list, so this would cover all of it: {examples}.\n\nShould I treat all of it as fine for you from now on?",
+    rm_confirm_warning: "Should I stop warning you about *{item}*?",
+    rm_yes: "Yes, it's fine",
+    rm_no: "Keep flagging",
+    rm_yes_warning: "Yes, stop",
+    rm_no_warning: "Keep it on",
+    rm_undo: "Undo",
+    rm_reply_yes_no: "Reply *Yes* or *No*.",
+    rm_reply_undo: "Reply *undo* to put it back.",
+    rm_need_yes: "Tap a button above, or reply *Yes* or *No*.",
+    rm_ask_again: "That was a while ago, so let me check again.",
+    rm_cancelled: "Okay, I'll keep flagging *{item}* 🙏🏾",
+    rm_done: "Done 🙏🏾 I won't flag *{item}* any more.",
+    rm_done_warning: "Done 🙏🏾 I won't warn you about *{item}* any more.",
+    rm_undone: "Okay, I'm flagging *{item}* again 🙏🏾",
+    rm_already: "I'm already not flagging *{item}* 🙏🏾",
+    rm_failed: "I couldn't save that just now. Please try again 🙏🏾",
+    rm_not_on_list: "*{item}* isn't on your list, so I'm not flagging it.",
+    rm_none_on_list: "None of those are on your list. Tap below to see it or change it.",
+    rm_always_flagged: "Those are always flagged for everyone, so I can't switch them off 🙏🏾",
+    rm_always_flagged_add: "That's already flagged for everyone 🙏🏾",
+    rm_handoff_multi: "Tap below and untick {list}, and I'll stop flagging that for you.",
+    rm_handoff_bulk: "To change a lot at once, tap below and untick what you like.",
+    rm_handoff_unknown: "I'm not sure which one you mean. Tap below to change your list.",
+    add_form: "Tap below and tick {list}, and I'll flag it for you.",
+    add_already: "{list}: already on your list 🙏🏾",
+    rm_hint: "To stop flagging one, just type *remove {word}*.",
   },
 
   hi: {
@@ -275,6 +307,38 @@ export const STR = {
     conf_warn_on: 'चालू चेतावनियाँ: {list}।',
     conf_stopped: 'अब चिह्नित नहीं: {list}।',
     conf_footer: 'ठीक नहीं? *change my preferences* भेजें।',
+    // ── removing one item in chat (prefs-remove.js) ──
+    dead_heading_changed: "आपकी सूची चैट में बदल गई है।",
+    dead_body_changed: "ताज़ा सूची देखने के लिए नया लिंक लें।",
+    rm_confirm: "ठीक है 🙏🏾 क्या अब से *{item}* आपके लिए ठीक माना जाए?",
+    rm_includes: "इसमें ये भी शामिल हैं: {examples}।",
+    rm_confirm_member: "{member} आपकी सूची में *{item}* के अंतर्गत आता है, इसलिए यह सब पर लागू होगा: {examples}।\n\nक्या अब से यह सब आपके लिए ठीक माना जाए?",
+    rm_confirm_warning: "क्या *{item}* के बारे में चेतावनी बंद कर दी जाए?",
+    rm_yes: "हाँ, ठीक है",
+    rm_no: "चिह्नित रखें",
+    rm_yes_warning: "हाँ, बंद करें",
+    rm_no_warning: "चालू रखें",
+    rm_undo: "वापस करें",
+    rm_reply_yes_no: "*हाँ* या *नहीं* लिखें।",
+    rm_reply_undo: "वापस जोड़ने के लिए *undo* लिखें।",
+    rm_need_yes: "ऊपर कोई बटन दबाएँ, या *हाँ* या *नहीं* लिखें।",
+    rm_ask_again: "यह थोड़ी पुरानी बात है, इसलिए एक बार फिर पूछना ठीक रहेगा।",
+    rm_cancelled: "ठीक है, *{item}* चिह्नित रहेगा 🙏🏾",
+    rm_done: "हो गया 🙏🏾 अब *{item}* चिह्नित नहीं होगा।",
+    rm_done_warning: "हो गया 🙏🏾 अब *{item}* के बारे में चेतावनी नहीं मिलेगी।",
+    rm_undone: "ठीक है, *{item}* फिर से चिह्नित होगा 🙏🏾",
+    rm_already: "*{item}* अभी चिह्नित नहीं है 🙏🏾",
+    rm_failed: "अभी सहेजा नहीं जा सका। कृपया फिर से कोशिश करें 🙏🏾",
+    rm_not_on_list: "*{item}* आपकी सूची में नहीं है, इसलिए यह चिह्नित नहीं होता।",
+    rm_none_on_list: "इनमें से कुछ भी आपकी सूची में नहीं है। सूची देखने या बदलने के लिए नीचे दबाएँ।",
+    rm_always_flagged: "ये सभी के लिए हमेशा चिह्नित रहते हैं, इसलिए इन्हें बंद नहीं किया जा सकता 🙏🏾",
+    rm_always_flagged_add: "यह पहले से सभी के लिए चिह्नित है 🙏🏾",
+    rm_handoff_multi: "नीचे दबाएँ और {list} से निशान हटाएँ, फिर यह चिह्नित नहीं होगा।",
+    rm_handoff_bulk: "एक साथ कई बदलाव करने के लिए नीचे दबाएँ और जो चाहें उससे निशान हटाएँ।",
+    rm_handoff_unknown: "यह साफ़ नहीं हुआ कि कौन-सी चीज़। अपनी सूची बदलने के लिए नीचे दबाएँ।",
+    add_form: "नीचे दबाएँ और {list} पर निशान लगाएँ, फिर यह आपके लिए चिह्नित होगा।",
+    add_already: "{list}: पहले से आपकी सूची में है 🙏🏾",
+    rm_hint: "किसी एक को हटाने के लिए बस *remove {word}* लिखें।",
   },
 
   gu: {
@@ -372,6 +436,38 @@ export const STR = {
     conf_warn_on: 'ચાલુ ચેતવણીઓ: {list}.',
     conf_stopped: 'હવે ચિહ્નિત નથી: {list}.',
     conf_footer: 'બરાબર નથી? *change my preferences* મોકલો.',
+    // ── removing one item in chat (prefs-remove.js) ──
+    dead_heading_changed: "તમારી યાદી ચેટમાં બદલાઈ ગઈ છે.",
+    dead_body_changed: "તાજી યાદી જોવા માટે નવી લિંક લો.",
+    rm_confirm: "બરાબર 🙏🏾 શું હવેથી *{item}* તમારા માટે બરાબર ગણવું?",
+    rm_includes: "આમાં આ પણ આવે છે: {examples}.",
+    rm_confirm_member: "{member} તમારી યાદીમાં *{item}* હેઠળ આવે છે, એટલે આ બધા પર લાગુ થશે: {examples}.\n\nશું હવેથી આ બધું તમારા માટે બરાબર ગણવું?",
+    rm_confirm_warning: "શું *{item}* વિશેની ચેતવણી બંધ કરવી?",
+    rm_yes: "હા, બરાબર છે",
+    rm_no: "ચિહ્નિત રાખો",
+    rm_yes_warning: "હા, બંધ કરો",
+    rm_no_warning: "ચાલુ રાખો",
+    rm_undo: "પાછું કરો",
+    rm_reply_yes_no: "*હા* અથવા *ના* લખો.",
+    rm_reply_undo: "પાછું ઉમેરવા *undo* લખો.",
+    rm_need_yes: "ઉપરનું કોઈ બટન દબાવો, અથવા *હા* કે *ના* લખો.",
+    rm_ask_again: "આ થોડી જૂની વાત છે, એટલે ફરી એક વાર પૂછી લઈએ.",
+    rm_cancelled: "બરાબર, *{item}* ચિહ્નિત રહેશે 🙏🏾",
+    rm_done: "થઈ ગયું 🙏🏾 હવે *{item}* ચિહ્નિત નહીં થાય.",
+    rm_done_warning: "થઈ ગયું 🙏🏾 હવે *{item}* વિશે ચેતવણી નહીં મળે.",
+    rm_undone: "બરાબર, *{item}* ફરી ચિહ્નિત થશે 🙏🏾",
+    rm_already: "*{item}* હમણાં ચિહ્નિત નથી 🙏🏾",
+    rm_failed: "હમણાં સાચવી શકાયું નહીં. કૃપા કરીને ફરી પ્રયત્ન કરો 🙏🏾",
+    rm_not_on_list: "*{item}* તમારી યાદીમાં નથી, એટલે તે ચિહ્નિત થતું નથી.",
+    rm_none_on_list: "આમાંથી કંઈ તમારી યાદીમાં નથી. યાદી જોવા કે બદલવા નીચે દબાવો.",
+    rm_always_flagged: "આ બધા માટે હંમેશાં ચિહ્નિત રહે છે, એટલે બંધ કરી શકાતું નથી 🙏🏾",
+    rm_always_flagged_add: "આ પહેલેથી બધા માટે ચિહ્નિત છે 🙏🏾",
+    rm_handoff_multi: "નીચે દબાવો અને {list} પરથી નિશાન હટાવો, પછી તે ચિહ્નિત નહીં થાય.",
+    rm_handoff_bulk: "એકસાથે ઘણા ફેરફાર કરવા નીચે દબાવો અને જે જોઈએ તેના પરથી નિશાન હટાવો.",
+    rm_handoff_unknown: "કઈ વસ્તુ તે સ્પષ્ટ થયું નહીં. તમારી યાદી બદલવા નીચે દબાવો.",
+    add_form: "નીચે દબાવો અને {list} પર નિશાન કરો, પછી તે તમારા માટે ચિહ્નિત થશે.",
+    add_already: "{list}: પહેલેથી તમારી યાદીમાં છે 🙏🏾",
+    rm_hint: "કોઈ એકને હટાવવા બસ *remove {word}* લખો.",
   },
 };
 
@@ -417,6 +513,41 @@ export function formatList(lang, keys) {
   return collapseRoots(keys).map((k) => label(lang, k)).join(', ');
 }
 
+// The name inside a sentence: "onion" rather than "Onion" in English.
+export function inlineName(lang, key) {
+  const l = normalizeLang(lang);
+  return l === 'en' ? EN_NAME[key] : label(l, key);
+}
+
+// "*onion*, *garlic*" for a sentence, all root vegetables folded into one.
+export function boldList(lang, keys) {
+  return collapseRoots(keys).map((k) => `*${inlineName(lang, k)}*`).join(', ');
+}
+
+// What else goes with an option: "powder, extract, flakes". '' when there is nothing
+// to add (the ginger line is a note, not a list of foods).
+export function includesText(key) {
+  if (key === 'fresh_ginger_turmeric') return '';
+  return (EXAMPLES[key] || '').replace(/^(?:including|all forms:)\s+/, '');
+}
+
+// The word to show in "just type *remove onion*". Latin letters in every language,
+// because names in Hindi and Gujarati script are not matched yet (list-edit.js).
+export const EXAMPLE_WORD = {
+  onion: 'onion', garlic: 'garlic', potato: 'potato', mushroom: 'mushrooms', honey: 'honey', eggs: 'eggs',
+  brinjal_figs: 'brinjal', yeast: 'yeast', sprouted_pulses: 'sprouts', fresh_ginger_turmeric: 'ginger',
+  carrot: 'carrot', beetroot: 'beetroot', radish: 'radish', turnip: 'turnip', yam: 'yam', sweet_potato: 'sweet potato',
+  taro: 'taro', leek: 'leek', spring_onion: 'spring onion', lotus_root: 'lotus root', water_chestnut: 'water chestnut',
+  dairy: 'dairy', leafy_veg: 'leafy vegetables', multi_seed_fruit: 'multi-seeded fruits',
+};
+
+// "To stop flagging one, just type *remove onion*", using a food on THEIR list.
+// '' when they have no foods on it.
+export function removeHint(lang, foods) {
+  const key = FOOD_KEYS.find((k) => foods.has(k));
+  return key ? t(lang, 'rm_hint', { word: EXAMPLE_WORD[key] }) : '';
+}
+
 // Everything the page needs in every language, so switching language is instant
 // and needs no round trip. Plain strings only.
 export function buildPageI18n() {
@@ -428,6 +559,7 @@ export function buildPageI18n() {
     'saved_heading', 'saved_body', 'saved_body_nomsg', 'saved_added',
     'saved_removed', 'saved_nochange', 'back_to_whatsapp',
     'save_failed', 'dead_heading', 'dead_body', 'dead_button',
+    'dead_heading_changed', 'dead_body_changed',
   ];
   for (const lang of LANGS) {
     const d = {};

@@ -27,6 +27,8 @@
 // risk that produced the recurring bug class.
 // ============================================
 
+import { isEditable } from './restrictions.js';
+
 // The journeys classify() can emit. Kept in sync with classify.js (frozen).
 const ALLOWED_JOURNEYS = new Set([
   'food', 'tithi', 'sunset', 'restaurant', 'pachkhan',
@@ -34,12 +36,19 @@ const ALLOWED_JOURNEYS = new Set([
 ]);
 
 // The fields a journey can be waiting on.
-const ALLOWED_NEEDS = new Set(['city', 'strictness', 'city_pick', 'fast_pick', 'tithi_followup', 'tithi_food_followup', 'food_followup', 'upvas_pick', 'delete_confirm', 'reminder_confirm']);
+// Removing an item from the ingredient list in chat (prefs-remove.js): the Yes/No,
+// then the undo. Both carry remove_key (a list option) and created_at.
+const LIST_NEEDS = new Set(['prefs_remove_confirm', 'prefs_remove_undo']);
+export function isListPending(pending) {
+  return !!pending && LIST_NEEDS.has(pending.need);
+}
+
+const ALLOWED_NEEDS = new Set([...LIST_NEEDS, 'city', 'strictness', 'city_pick', 'fast_pick', 'tithi_followup', 'tithi_food_followup', 'food_followup', 'upvas_pick', 'delete_confirm', 'reminder_confirm']);
 // ── Serialize ───────────────────────────────────────────────────────────────
 // Build the JSON string to store in users.pending_action.
 // Returns null if the input is structurally invalid — callers should treat a
 // null return as "don't set a pending record" rather than storing garbage.
-export function serializePending({ need, intent, choices, reminder }) {
+export function serializePending({ need, intent, choices, reminder, remove_key, nonce }) {
   if (!ALLOWED_NEEDS.has(need)) {
     console.log(`[pending] refuse_serialize bad_need=${need}`);
     return null;
@@ -59,7 +68,16 @@ export function serializePending({ need, intent, choices, reminder }) {
     return null;
   }
 
+  if (LIST_NEEDS.has(need) && !isEditable(remove_key)) {
+    console.log(`[pending] refuse_serialize bad_remove_key need=${need}`);
+    return null;
+  }
+
   const record = { need, intent, created_at: Date.now() };
+  if (LIST_NEEDS.has(need)) {
+    record.remove_key = remove_key;
+    if (nonce) record.nonce = nonce;
+  }
   if (need === 'city_pick') record.choices = choices;
   if (need === 'reminder_confirm') record.reminder = reminder;
 
@@ -111,7 +129,17 @@ export function readPending(storedValue) {
     return null;
   }
 
+  if (LIST_NEEDS.has(parsed.need) && (!isEditable(parsed.remove_key) || !Number.isFinite(parsed.created_at))) {
+    console.log(`[pending] event=corrupt reason=bad_list_edit`);
+    return null;
+  }
+
   const clean = { need: parsed.need, intent: parsed.intent };
+  if (LIST_NEEDS.has(parsed.need)) {
+    clean.remove_key = parsed.remove_key;
+    clean.created_at = parsed.created_at;
+    clean.nonce = typeof parsed.nonce === 'string' ? parsed.nonce : null;
+  }
   if (parsed.need === 'city_pick') clean.choices = parsed.choices;
   if (parsed.need === 'reminder_confirm') clean.reminder = parsed.reminder;
 
@@ -127,6 +155,10 @@ export function readPending(storedValue) {
     strictness:          7 * 24 * 60 * 60 * 1000, // 7 days
     city:                7 * 24 * 60 * 60 * 1000,
     city_pick:           7 * 24 * 60 * 60 * 1000,
+    // 24h so a late "yes" can be answered with the question again. It only ACTS for
+    // 10 minutes: prefs-remove.js enforces that from created_at.
+    prefs_remove_confirm: 24 * 60 * 60 * 1000,
+    prefs_remove_undo:   10 * 60 * 1000,
   };
   const ttl = TTL_MS[clean.need];
   if (ttl && parsed.created_at && (Date.now() - parsed.created_at) > ttl) {

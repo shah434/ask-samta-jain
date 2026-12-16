@@ -112,6 +112,13 @@ export async function fetchProfile(phone, env) {
 //   { exists: true,  pending_action: string|null } — user found in Supabase
 //   { exists: false }                               — no Supabase row (KV ghost)
 //   undefined                                       — fetch error; caller falls back to KV
+// The pending record can name an ingredient from the user's list. That is religious
+// data, and a phone hash beside it in the logs is nearly a name: log only the need.
+export function pendingNeedForLog(value) {
+  const s = typeof value === 'string' ? value : JSON.stringify(value ?? null);
+  return s.match(/"need"\s*:\s*"([a-z_]+)"/)?.[1] ?? 'none';
+}
+
 export async function fetchPendingAction(phone, env) {
   try {
     const res = await fetch(
@@ -133,7 +140,7 @@ export async function fetchPendingAction(phone, env) {
       return { exists: false };
     }
     const pending_action = data[0]?.pending_action ?? null;
-    console.log(`[db] fetchPendingAction status=${res.status} rows=1 val=${JSON.stringify(pending_action)?.slice(0,60)}`);
+    console.log(`[db] fetchPendingAction status=${res.status} rows=1 need=${pendingNeedForLog(pending_action)}`);
     return { exists: true, pending_action };
   } catch (err) {
     console.log(`[cache] fetchPendingAction_error phone=${await hashPhone(phone)} err=${err.message}`);
