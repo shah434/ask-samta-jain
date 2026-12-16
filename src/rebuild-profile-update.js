@@ -26,7 +26,7 @@ export function profileUpdateClaims(user, intent, text) {
 // opts.prefsOn — the PREFS_ENABLED switch for this user (worker.js); absent = off.
 // opts.ctx     — the request context, for the funnel event.
 export async function handleProfileUpdate(phone, text, user, intent, env, opts = {}) {
-  const { prefsOn = false, ctx = null } = opts;
+  const { prefsOn = false, ctx = null, chatEdit = false } = opts;
   const pending = readPending(user.pending_action);
 
   // ── Jain user on the restrictions path ────────────────────────────────────
@@ -56,7 +56,7 @@ export async function handleProfileUpdate(phone, text, user, intent, env, opts =
         return true;
       }
 
-      const profile = getProfileViewText(user, lang);
+      const profile = getProfileViewText(user, lang, { chatEdit });
       let bodyText = profile;
       if (levelWord) {
         const intro = effectiveRestrictions(user).answered ? t(lang, 'levels_reply') : t(lang, 'levels_reply_unset');

@@ -43,6 +43,7 @@ export function makeBackend({ users = [], sessions = [] } = {}) {
     requests: [],        // { method, table, query } for every REST call
     // switches the tests flip
     failUsersPatch: false,
+    failUsersSelect: null,      // a column name: GETs that select it fail (500)
     corruptUsersPatch: false,   // PATCH "succeeds" but returns a row that is not what was sent
     emptyUsersPatch: false,     // PATCH matches zero rows
     failSend: false,
@@ -80,6 +81,7 @@ export function makeBackend({ users = [], sessions = [] } = {}) {
         body: body.text?.body ?? body.interactive?.body?.text,
         button: params?.display_text,
         url: params?.url,
+        buttons: body.interactive?.action?.buttons?.map((b) => b.reply),
       });
       return new Response('{}', { status: 200 });
     }
@@ -111,6 +113,9 @@ export function makeBackend({ users = [], sessions = [] } = {}) {
     }
 
     if (method === 'GET') {
+      if (table === 'users' && state.failUsersSelect && (u.searchParams.get('select') || '').split(',').includes(state.failUsersSelect)) {
+        return json({ message: 'down' }, 500);
+      }
       let out = rows.filter((r) => matches(r, filters));
       if (u.searchParams.get('order') === 'created_at.desc') {
         out = [...out].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));

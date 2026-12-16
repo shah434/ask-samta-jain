@@ -244,6 +244,14 @@ describe('renderDeadPage', () => {
     expect(html).toContain(WA);
   });
 
+  it('a link closed by a change in chat says so, in all three languages', () => {
+    const html = renderDeadPage({ waLink: null, listChanged: true });
+    expect(html).toContain('Your list changed in chat.');
+    expect(html).toContain('चैट');
+    expect(html).toContain('ચેટ');
+    expect(html).not.toContain('active any more');
+  });
+
   it('has no new-link button when no number is configured', () => {
     expect(renderDeadPage({ waLink: null })).not.toContain('class="btn"');
   });

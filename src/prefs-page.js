@@ -151,6 +151,11 @@ const SCRIPT = `
         apply();
         show('saved');
       } else if (res.status === 410) {
+        if (res.j && res.j.reason === 'list_changed') {
+          $('dead-h').setAttribute('data-k', 'dead_heading_changed');
+          $('dead-b').setAttribute('data-k', 'dead_body_changed');
+          apply();
+        }
         show('dead');
       } else {
         throw new Error('save');
@@ -227,8 +232,8 @@ ${groups}
 ${backBtn}
 </section>
 <section id="dead" hidden>
-<h1 data-k="dead_heading">${escapeHtml(i18n[L].dead_heading)}</h1>
-<p data-k="dead_body">${escapeHtml(i18n[L].dead_body)}</p>
+<h1 id="dead-h" data-k="dead_heading">${escapeHtml(i18n[L].dead_heading)}</h1>
+<p id="dead-b" data-k="dead_body">${escapeHtml(i18n[L].dead_body)}</p>
 ${waLink ? `<a class="btn" href="${escapeHtml(waLink)}" data-k="dead_button">${escapeHtml(i18n[L].dead_button)}</a>` : ''}
 </section>
 </main>
@@ -252,9 +257,13 @@ export function waLinkFor(env) {
 // for all of them, in all three languages stacked, so a probing request learns
 // nothing about which case it hit and nothing depends on a language we do not
 // know yet.
-export function renderDeadPage({ waLink }) {
+//
+// The one exception: listChanged, for a real link that was closed because its owner
+// changed the list in chat. Without a reason that would look like a fault.
+export function renderDeadPage({ waLink, listChanged = false }) {
+  const suffix = listChanged ? '_changed' : '';
   const blocks = LANGS.map((l) => `<section lang="${l}">`
-    + `<h1>${escapeHtml(t(l, 'dead_heading'))}</h1><p>${escapeHtml(t(l, 'dead_body'))}</p>`
+    + `<h1>${escapeHtml(t(l, `dead_heading${suffix}`))}</h1><p>${escapeHtml(t(l, `dead_body${suffix}`))}</p>`
     + (waLink ? `<a class="btn" href="${escapeHtml(waLink)}">${escapeHtml(t(l, 'dead_button'))}</a>` : '')
     + `</section>`).join('<hr>');
   return `<!doctype html>

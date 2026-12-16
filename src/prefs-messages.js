@@ -7,11 +7,13 @@
 // ============================================
 
 import { FOOD_KEYS, WARNING_KEYS } from './restrictions.js';
-import { t, formatList } from './prefs-strings.js';
+import { t, formatList, removeHint } from './prefs-strings.js';
 
 // before: { foods:Set, warnings:Set } | null   (null = a user who had no list)
 // after:  { foods:Set, warnings:Set }          (both from effectiveRestrictions)
-export function buildConfirmationText({ lang, before, after }) {
+// chatEdit: may this user remove items by typing? Then say so (they are looking at
+// their list right now, and nobody would guess it).
+export function buildConfirmationText({ lang, before, after, chatEdit = false }) {
   const foodsOn = FOOD_KEYS.filter((k) => after.foods.has(k));
   const foodsOff = FOOD_KEYS.filter((k) => !after.foods.has(k));
   const warnsOn = WARNING_KEYS.filter((k) => after.warnings.has(k));
@@ -36,6 +38,8 @@ export function buildConfirmationText({ lang, before, after }) {
   if (warnsOn.length) lines.push(t(lang, 'conf_warn_on', { list: formatList(lang, warnsOn) }));
   if (added.length) lines.push(t(lang, 'conf_added', { list: formatList(lang, added) }));
   if (stopped.length) lines.push(t(lang, 'conf_stopped', { list: formatList(lang, stopped) }));
+  const hint = chatEdit ? removeHint(lang, after.foods) : '';
+  if (hint) lines.push('', hint);
   lines.push('', t(lang, 'conf_footer'));
   return lines.join('\n');
 }

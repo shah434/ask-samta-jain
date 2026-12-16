@@ -21,6 +21,10 @@ BOT_WA_LINK = "wa.me/19387770555"
 # are not what runs. The values that matter are in [env.staging.vars].
 PREFS_ENABLED = "false"
 PREFS_TESTERS = ""
+# Removing one item by typing in WhatsApp ("remove onion"): "false", "testers" (the same
+# PREFS_TESTERS) or "true". Also needs PREFS_ENABLED on for the user and the APP_SECRET
+# secret set. docs/SPEC_CHAT_REMOVE_INGREDIENT_2026-12-15.md
+PREFS_CHAT_EDIT = "false"
 
 [[kv_namespaces]]
 binding = "KV"
@@ -49,6 +53,10 @@ BOT_WA_LINK = "wa.me/19387770555"
 # WhatsApp" button on the page.
 PREFS_ENABLED = "true"
 PREFS_TESTERS = ""
+# Removing one item by typing in WhatsApp ("remove onion"): "false", "testers" (the same
+# PREFS_TESTERS) or "true". Also needs PREFS_ENABLED on for the user and the APP_SECRET
+# secret set. docs/SPEC_CHAT_REMOVE_INGREDIENT_2026-12-15.md
+PREFS_CHAT_EDIT = "false"
 PREFS_ORIGIN = "https://asksamta-jain.greenbitenyc.workers.dev"
 PREFS_WA_NUMBER = "19387770555"
 

@@ -11,10 +11,11 @@ import { handleRebuildRestaurant, rebuildRestaurantClaims } from './src/rebuild-
 import { handleCityUpdate, cityUpdateClaims } from './src/rebuild-city-update.js';
 import { handleProfileUpdate, profileUpdateClaims } from './src/rebuild-profile-update.js';
 import { handleRebuildTithi, tithiClaims } from './src/rebuild-tithi.js';
-import { getUser, createUser, updateUser, deleteUser, fetchPendingAction, fetchProfile, PROFILE_SELECT_FIELDS } from './src/database.js';
+import { getUser, createUser, updateUser, deleteUser, fetchPendingAction, fetchProfile, pendingNeedForLog, PROFILE_SELECT_FIELDS } from './src/database.js';
 import { handlePrefsPage, handlePrefsApi } from './src/prefs-route.js';
 import { purgeExpiredSessions } from './src/prefs-session.js';
-import { prefsRoutesEnabled, prefsEnabledFor, usesRestrictions, effectiveRestrictions } from './src/restrictions.js';
+import { parseRemoveTap, handleRemoveTap, handleListPending, handleListEdit } from './src/prefs-remove.js';
+import { prefsRoutesEnabled, prefsEnabledFor, chatEditEnabledFor, usesRestrictions, effectiveRestrictions } from './src/restrictions.js';
 import { routeFallback } from './src/route-fallback.js';
 import { sendMessage, sendReaction, sendImage, getImageAsBase64 } from './src/whatsapp.js';
 import { handleRebuildFood } from './src/rebuild-food.js';
@@ -174,7 +175,11 @@ export default {
       const prefsOn = prefsEnabledFor(env, u);
 
 
-      if (SILENT_DROP_TYPES.has(messageType)) {
+      // A tap on one of our own buttons (Yes / Keep flagging / Undo). Every other
+      // interactive message is still dropped below.
+      const tap = parseRemoveTap(message);
+
+      if (SILENT_DROP_TYPES.has(messageType) && !tap) {
         return new Response('OK', { status: 200 });
       }
 
@@ -212,7 +217,7 @@ export default {
         is_new_user: isNewUser,
       });
 
-      if (!['text', 'image', 'location'].includes(messageType)) {
+      if (!['text', 'image', 'location'].includes(messageType) && !tap) {
         track('unsupported_media');
         await sendMessage(
           phone,
@@ -286,7 +291,14 @@ export default {
       const isLocationMessage = messageType === 'location';
       const rbIntent = isLocationMessage
         ? { journey: 'city_update', params: {}, prompt_blocks: [] }
-        : classify(text, messageType === 'image');
+        : tap
+          ? { journey: 'food', params: {}, prompt_blocks: [] } // never reaches a journey
+          : classify(text, messageType === 'image');
+      // "remove onion", "I avoid honey now": a note from classify, not a route. Taken
+      // off the intent for EVERY message, so it can never end up saved inside a pending
+      // question (those store the whole intent) or change what a journey does.
+      const listEdit = rbIntent.params.list_edit || null;
+      delete rbIntent.params.list_edit;
       const needsFreshPending = isLocationMessage || rbIntent.journey === 'food';
 
       // -- Phase 1: Parallel I/O ---------------------------------------------
@@ -380,6 +392,7 @@ export default {
         const isJustGreeting = messageType === 'text' && (
           isBareGreeting(text) || text.trim().toLowerCase() === 'help'
         );
+        if (tap) return new Response('OK', { status: 200 }); // a button from a deleted account
         if (isJustGreeting) {
           track('greeting');
           return new Response('OK', { status: 200 });
@@ -410,7 +423,7 @@ export default {
       // consistency lag. Previously used a separate KV key which could be
       // invisible to the next request if it landed on a different edge node.
       const pendingDeleteRecord = readPending(user.pending_action);
-      console.log(`[delete] check pending_action=${JSON.stringify(user.pending_action)?.slice(0,80)} need=${pendingDeleteRecord?.need}`);
+      console.log(`[delete] check need=${pendingNeedForLog(user.pending_action)}`);
       if (pendingDeleteRecord?.need === 'delete_confirm') {
         track('delete_confirm');
         // Any message type cancels unless it's the exact text "YES".
@@ -423,6 +436,21 @@ export default {
         } else {
           await sendImage(phone, VIN_STAY_URL, "Deletion cancelled — you're still family. 🙏🏾", env);
         }
+        return new Response('OK', { status: 200 });
+      }
+
+      // -- Taking an item off the ingredient list ------------------------------
+      // Both must run before the keyword checks below: a "cancel" that answers our
+      // question means "no", and the cancel keyword would delete their reminders.
+      const formOn = usesRestrictions(user, prefsOn);
+      const chatEdit = formOn && chatEditEnabledFor(env, u);
+      if (tap) {
+        track(await handleRemoveTap(phone, user, tap, env, ctx, { chatEdit, formOn }));
+        return new Response('OK', { status: 200 });
+      }
+      const answered = await handleListPending(phone, user, text, env, { isText: messageType === 'text', chatEdit });
+      if (answered) {
+        track(answered);
         return new Response('OK', { status: 200 });
       }
 
@@ -546,6 +574,17 @@ export default {
         return new Response('OK', { status: 200 });
       }
 
+      // -- "remove onion", "I eat garlic now", "I avoid honey" ------------------
+      // Before every journey, because the note can sit on any of them. When it is not
+      // ours (item not on the list, say) nothing has changed and the message goes on.
+      if (chatEdit && listEdit) {
+        const done = await handleListEdit(phone, user, listEdit, env, ctx);
+        if (done) {
+          track(done);
+          return new Response('OK', { status: 200 });
+        }
+      }
+
       // One event per dispatched message (text AND image — images fall through
       // to the food catch-all below). Early exits above logged their own names;
       // this logs the classified intent, which is what retention analysis needs.
@@ -571,7 +610,7 @@ export default {
 
         // -- Profile update: "make me strict", "I'm BAPS", 1/2/3 reply ------
         if (profileUpdateClaims(user, rbIntent, text)) {
-          const handled = await handleProfileUpdate(phone, text, user, rbIntent, env, { prefsOn, ctx });
+          const handled = await handleProfileUpdate(phone, text, user, rbIntent, env, { prefsOn, ctx, chatEdit });
           if (handled) return new Response('OK', { status: 200 });
         }
 
