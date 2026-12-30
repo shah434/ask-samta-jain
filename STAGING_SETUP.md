@@ -1,3 +1,5 @@
+> **Update (2026-12-30):** the worker is now named `asksamta-staging` (`https://asksamta-staging.greenbitenyc.workers.dev`), deployed with `--env staging`. Read `asksamta-jain` below as `asksamta-staging`. See `CLAUDE.md` → Environments.
+>
 > **Correction (2026-10-22): there is no staging.** The worker described below, `asksamta-jain`
 > (`https://asksamta-jain.greenbitenyc.workers.dev`), is the LIVE bot that real users message.
 > `--env staging` is only the name of its config block in `wrangler.toml`, so every deploy here is

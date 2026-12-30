@@ -8,38 +8,46 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 npm test                                      # all vitest tests (pure logic + offline end-to-end tests against a fake Supabase/WhatsApp/Claude)
 npx vitest run tests/foo.test.js              # run a single test file
 npx wrangler deploy --env staging --dry-run   # bundle + check config, deploys NOTHING
-npx wrangler deploy --env staging             # deploys the LIVE bot (read "There is no staging" below)
-npx wrangler tail --env staging               # stream the LIVE bot's logs (hashed phone numbers only)
-npx wrangler secret list --name asksamta-jain # secret NAMES (never values)
+npx wrangler deploy --env staging             # deploys the staging bot (worker asksamta-staging)
+npx wrangler tail --env staging               # stream the staging bot's logs (hashed phone numbers only)
+npx wrangler secret list --env staging        # secret NAMES (never values)
 ```
 
-Never run plain `npx wrangler deploy`, or `npx wrangler secret put ...` without `--name asksamta-jain`: the top-level `name = "greenbite"` in `wrangler.toml` is not a real worker, and wrangler offers to create it (that is how a stray `greenbite` worker got made).
+**Always pass `--env`.** A plain `npx wrangler deploy` or `npx wrangler secret put ...` without it targets the top-level `name = "asksamta-do-not-deploy-without-env"`, which is not a real worker, and wrangler creates it. (That is how the stray `greenbite` and `asksamta-jain` workers were made.)
 
 There is no local dev server — the worker runs exclusively on Cloudflare. Logic is tested offline (`npm test`); live behaviour is checked by messaging the bot with `npx wrangler tail --env staging` running.
 
-## There is no staging — every deploy is production
+## Environments
 
-- One Cloudflare worker serves everyone: **`asksamta-jain`** → `https://asksamta-jain.greenbitenyc.workers.dev` (webhook path `/webhook`). Its config is the **`[env.staging]` block** of `wrangler.toml`; "staging" is just a leftover name. Change live settings in `[env.staging.vars]`. The top-level `[vars]` block is not deployed anywhere real.
-- It has its own KV namespace and its own Supabase project (whichever the `SUPABASE_URL` secret points at), separate from `../ask-samta-ingredients`. Run migrations in **that** Supabase project's SQL editor.
+| `--env` | Worker | Address | Meta app | Status |
+|---|---|---|---|---|
+| `staging` | `asksamta-staging` | `https://asksamta-staging.greenbitenyc.workers.dev` (webhook `/webhook`) | Ask Samta - Staging (test number +1 555-662-8859) | the only bot today |
+| `production` | `asksamta` | `https://asksamta.greenbitenyc.workers.dev` | not created | commented-out block in `wrangler.toml`, with the steps to create it |
+
+- Each environment is a block in `wrangler.toml` (`[env.staging]`, later `[env.production]`) with its own worker name, `vars`, KV namespace and secrets. Named environments do **not** inherit the top-level `[vars]`. Change settings in that environment's own `vars`.
+- `PREFS_ORIGIN` must be the environment's own address: the form links are built from it.
+- Staging has its own KV namespace and its own Supabase project (whichever its `SUPABASE_URL` secret points at), separate from `../ask-samta-ingredients`. Run migrations in **that** Supabase project's SQL editor; production will need its own project and every migration.
+- The worker was renamed from `asksamta-jain` to `asksamta-staging` on 2026-12 (same code, same secrets). The old address is gone; anything still pointing at `asksamta-jain` is stale.
 - **Deploy checklist:** `npm test` → `--dry-run` → deploy → smoke test → `tail` while messaging the bot.
-  Smoke test: `curl -s -o /dev/null -w "%{http_code}" "https://asksamta-jain.greenbitenyc.workers.dev/prefs?token=x"` must be 200; an unsigned `POST /webhook` must be 401.
-- **Commit and push the branch with the deploy**, so the live code is always in git.
-- **Risky features ship behind a switch, not a staging copy.** `PREFS_ENABLED` is `"false"` (off), `"testers"` (only the phone hashes in `PREFS_TESTERS`) or `"true"` (everyone). Get a hash with `node scripts/phone-hash.mjs <digits with country code, no +>`. Rollback = set it back and redeploy.
-- **GitHub Actions** (`.github/workflows/deploy.yml`) runs `npm test` then `wrangler deploy --env staging` (the live worker) on every push to `main`. It no longer sets secrets (they live on the worker). Needs repo secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. `test.yml` runs the tests on every push.
+  Smoke test: `curl -s -o /dev/null -w "%{http_code}" "https://asksamta-staging.greenbitenyc.workers.dev/prefs?token=x"` must be 200; an unsigned `POST /webhook` must be 401.
+- **Commit and push the branch with the deploy**, so the deployed code is always in git.
+- **Risky features ship behind a switch.** `PREFS_ENABLED` and `PREFS_CHAT_EDIT` are `"false"` (off), `"testers"` (only the phone hashes in `PREFS_TESTERS`) or `"true"` (everyone). Get a hash with `node scripts/phone-hash.mjs <digits with country code, no +>`. Rollback = set it back and redeploy.
+- **GitHub Actions** (`.github/workflows/deploy.yml`) runs `npm test` then `wrangler deploy --env staging` on every push to `main`. It does not set secrets (they live on the worker). Needs repo secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. `test.yml` runs the tests on every push. Production, once it exists, is deployed by hand.
+- **Crons:** the Cloudflare account is on Workers Free, which allows 5 cron triggers across all its workers; staging uses 2. A deploy that cannot add them prints "reached the Workers Free limit of 5 cron triggers" and the reminders stop.
 
 ### Secrets
 
 Set a secret like this — the **name is typed in the command**, the **value comes from stdin**, so nothing ever asks you for a name:
 
 ```bash
-pbpaste | tr -d '[:space:]' | npx wrangler secret put APP_SECRET --name asksamta-jain
+pbpaste | tr -d '[:space:]' | npx wrangler secret put APP_SECRET --env staging
 ```
 
 The success line must read `Uploaded secret APP_SECRET`. If it prints a long code instead, the value went in as the *name*: secret names are visible in plain text, so delete it and reset the real secret at its source.
 
-Secrets the code reads: `ANTHROPIC_KEY`, `WHATSAPP_TOKEN`, `PHONE_NUMBER_ID`, `VERIFY_TOKEN`, `SUPABASE_URL`, `SUPABASE_KEY`, `BRAVE_API_KEY`, `GOOGLE_PLACES_KEY`, `APP_SECRET`. (Other old secrets on the worker — `CLAUDE_API_KEY`, `WHATSAPP_PHONE_ID`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN` — are not read by the code.)
+Secrets the code reads: `ANTHROPIC_KEY`, `WHATSAPP_TOKEN`, `PHONE_NUMBER_ID`, `VERIFY_TOKEN`, `SUPABASE_URL`, `SUPABASE_KEY`, `BRAVE_API_KEY`, `GOOGLE_PLACES_KEY`, `APP_SECRET`. (Other old secrets on the staging worker — `CLAUDE_API_KEY`, `WHATSAPP_PHONE_ID`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN` — are not read by the code.) Each environment needs its own values, from its own Meta app and Supabase project.
 
-`APP_SECRET` is the Meta app secret (Meta app → App settings → Basic; 32 hex characters). When it is set, every webhook POST must carry a valid `X-Hub-Signature-256`, so a wrong value makes the bot go silent: `npx wrangler secret delete APP_SECRET --name asksamta-jain` recovers it. Check with a fake POST (must be 401) and a real message (must be answered).
+`APP_SECRET` is the Meta app secret (Meta app → App settings → Basic; 32 hex characters). When it is set, every webhook POST must carry a valid `X-Hub-Signature-256`, so a wrong value makes the bot go silent: `npx wrangler secret delete APP_SECRET --env staging` recovers it. Check with a fake POST (must be 401) and a real message (must be answered).
 
 ### Known gaps (as of 2026-10-22 — prune when fixed)
 
@@ -49,7 +57,7 @@ Secrets the code reads: `ANTHROPIC_KEY`, `WHATSAPP_TOKEN`, `PHONE_NUMBER_ID`, `V
 ## Branch Workflow
 
 - Feature work happens on a branch: `git checkout -b feature/my-feature`. CI runs `npm test` on every push.
-- Because there is no staging, a deploy from a branch goes live. Deploy deliberately, behind a switch if the change is risky, and push the branch.
+- A deploy from a branch goes to the staging bot that testers use. Deploy deliberately, behind a switch if the change is risky, and push the branch.
 - Open a PR → merge to `main` once `deploy.yml` is fixed.
 
 ## Architecture
