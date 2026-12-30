@@ -1,4 +1,15 @@
-name = "greenbite"
+# ─────────────────────────────────────────────────────────────────────────────
+# Environments. ALWAYS pass --env:
+#   npx wrangler deploy --env staging          → worker "asksamta-staging"
+#   npx wrangler secret put NAME --env staging → a secret on that worker
+#   (production: the commented block at the bottom, once it exists)
+#
+# The top-level settings below are only the shared base. Never run a plain
+# `npx wrangler deploy` (no --env): wrangler would create a worker named after the
+# top-level `name`. The name says so, so a stray one is easy to spot and delete.
+# (That is how the old "greenbite" and "asksamta-jain" strays were made.)
+# ─────────────────────────────────────────────────────────────────────────────
+name = "asksamta-do-not-deploy-without-env"
 main = "worker.js"
 compatibility_date = "2024-01-01"
 
@@ -6,24 +17,19 @@ compatibility_date = "2024-01-01"
 # "0 0 * * *"   midnight UTC = 5:30am IST — pre-warms calendar cache for the day
 # "*/15 * * * *" every 15 min — dispatches due sunset/sunrise reminders
 # worker.js scheduled() branches on event.cron to pick the job.
+# The Cloudflare account is on Workers Free: 5 cron triggers for ALL its workers.
 crons = ["0 0 * * *", "*/15 * * * *"]
 
 [vars]
-# Public click-to-chat link appended to label-scan verdicts (see verdictFooter).
+# Base values only; each environment below sets its own (named environments do
+# NOT inherit [vars]). Every switch is off here on purpose.
+#   PREFS_ENABLED   ingredient-list form: "false" | "testers" (hashes in PREFS_TESTERS) | "true"
+#   PREFS_CHAT_EDIT removing one item by typing: same values; also needs PREFS_ENABLED
+#                   and the APP_SECRET secret (docs/SPEC_CHAT_REMOVE_INGREDIENT_2026-12-15.md)
+#   Get a tester hash with: node scripts/phone-hash.mjs <digits with country code, no +>
 BOT_WA_LINK = "wa.me/19387770555"
-# Ingredient-list form (docs/SPEC_INGREDIENT_RESTRICTIONS_*). "false" = off for
-# everyone (every user stays on the strictness levels); "testers" = only the phone
-# hashes in PREFS_TESTERS; "true" = every Jain user. Absence means off. Read in ONE
-# place (src/restrictions.js prefsEnabledFor); changing it needs a deploy.
-# NOTE (2026-10-22): the LIVE worker is `asksamta-jain`, i.e. the [env.staging] block
-# below — there is no separate staging environment. A Worker named "greenbite" (this
-# top-level block) does not exist on the Cloudflare account, so these top-level values
-# are not what runs. The values that matter are in [env.staging.vars].
 PREFS_ENABLED = "false"
 PREFS_TESTERS = ""
-# Removing one item by typing in WhatsApp ("remove onion"): "false", "testers" (the same
-# PREFS_TESTERS) or "true". Also needs PREFS_ENABLED on for the user and the APP_SECRET
-# secret set. docs/SPEC_CHAT_REMOVE_INGREDIENT_2026-12-15.md
 PREFS_CHAT_EDIT = "false"
 
 [[kv_namespaces]]
@@ -36,30 +42,52 @@ enabled = true
 [observability.logs]
 invocation_logs = true
 
+# ─────────────────────────────────────────────────────────────────────────────
+# STAGING — the bot that exists today (there is no production yet).
+# Worker:  asksamta-staging → https://asksamta-staging.greenbitenyc.workers.dev
+# Webhook: …/webhook, set in the "Ask Samta - Staging" Meta app.
+# Secrets: on the worker (npx wrangler secret list --env staging).
+# GitHub Actions deploys this environment on every push to main.
+# ─────────────────────────────────────────────────────────────────────────────
 [env.staging]
-name = "asksamta-jain"
+name = "asksamta-staging"
 
-# Named environments do NOT inherit top-level [vars] — must repeat here.
-# Points at the PROD number on purpose: the footer's job is to lead forwarded
-# verdicts back to the public bot, even when testing from staging.
 [env.staging.vars]
+# Footer link on label-scan verdicts and the form's "back to WhatsApp" button.
 BOT_WA_LINK = "wa.me/19387770555"
-# Ingredient-list form. THIS BLOCK IS THE LIVE WORKER (asksamta-jain), despite the
-# "staging" name. Deployed ON ("true") on 2026-10-22: every Jain user is on the new
-# prompt. To limit it, set "testers" and list phone hashes in PREFS_TESTERS
-# (node scripts/phone-hash.mjs <number>); to switch it off, set "false". Either needs
-# a redeploy (npx wrangler deploy --env staging). PREFS_ORIGIN is the address the form
-# links use; PREFS_WA_NUMBER (digits of the bot's WhatsApp number) adds a "back to
-# WhatsApp" button on the page.
+PREFS_WA_NUMBER = "19387770555"
+# Form links are built from this address. It MUST be this worker's own address.
+PREFS_ORIGIN = "https://asksamta-staging.greenbitenyc.workers.dev"
 PREFS_ENABLED = "true"
 PREFS_TESTERS = ""
-# Removing one item by typing in WhatsApp ("remove onion"): "false", "testers" (the same
-# PREFS_TESTERS) or "true". Also needs PREFS_ENABLED on for the user and the APP_SECRET
-# secret set. docs/SPEC_CHAT_REMOVE_INGREDIENT_2026-12-15.md
 PREFS_CHAT_EDIT = "false"
-PREFS_ORIGIN = "https://asksamta-jain.greenbitenyc.workers.dev"
-PREFS_WA_NUMBER = "19387770555"
 
 [[env.staging.kv_namespaces]]
 binding = "KV"
 id = "b7ce005ab1b848bf99d7430dc91a7111"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# PRODUCTION — not created yet. When it is:
+#   1. Meta: a production app + a real WhatsApp number; webhook →
+#      https://asksamta.greenbitenyc.workers.dev/webhook
+#   2. KV:   npx wrangler kv namespace create asksamta-prod  → put its id below
+#   3. Supabase: its own project; run every file in migrations/ there
+#   4. Uncomment this block, then upload each secret with --env production
+#      (list in CLAUDE.md), then: npx wrangler deploy --env production
+#   5. Crons: the account allows 5 in total on Workers Free; staging uses 2.
+#   Production deploys are run by hand, never on every push.
+# ─────────────────────────────────────────────────────────────────────────────
+# [env.production]
+# name = "asksamta"
+#
+# [env.production.vars]
+# BOT_WA_LINK = "wa.me/<production number digits>"
+# PREFS_WA_NUMBER = "<production number digits>"
+# PREFS_ORIGIN = "https://asksamta.greenbitenyc.workers.dev"
+# PREFS_ENABLED = "false"
+# PREFS_TESTERS = ""
+# PREFS_CHAT_EDIT = "false"
+#
+# [[env.production.kv_namespaces]]
+# binding = "KV"
+# id = "<production KV namespace id>"

@@ -1,6 +1,6 @@
 name: Deploy to Cloudflare Workers
-# Deploys the live bot (worker "asksamta-jain", the [env.staging] block of wrangler.toml;
-# there is no separate staging). Tests must pass first. Secrets are NOT set here: they
+# Deploys the STAGING bot (worker "asksamta-staging", the [env.staging] block of
+# wrangler.toml). Production, once it exists, is deployed by hand. Tests must pass first. Secrets are NOT set here: they
 # live on the worker already, and overwriting them from CI could blank a live secret.
 on:
   push:
